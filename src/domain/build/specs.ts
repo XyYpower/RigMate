@@ -10,6 +10,10 @@ const positiveIntSchema = z.number().int().positive();
 const booleanSchema = z.boolean();
 const countSchema = z.number().int().nonnegative();
 const socketSchema = z.string().trim().min(1).max(40);
+/** 芯片组型号（B850 / X870E / Z890）：世代判定的身份字段，只收数据源的结构化值 */
+const chipsetSchema = z.string().trim().min(1).max(20);
+/** GPU 产品芯片名（RTX 5070 / RX 9070 XT / Arc B580）：世代判定与芯片级规格的身份字段（非核心代号） */
+const gpuChipSchema = z.string().trim().min(1).max(40);
 
 export const cpuSpecSchema = z.object({
   socket: socketSchema.optional(),
@@ -25,6 +29,7 @@ export const cpuSpecSchema = z.object({
 
 export const motherboardSpecSchema = z.object({
   socket: socketSchema.optional(),
+  chipset: chipsetSchema.optional(),
   ramType: ramTypeSchema.optional(),
   formFactor: formFactorSchema.optional(),
   ramSlots: positiveIntSchema.optional(),
@@ -40,6 +45,7 @@ export const motherboardSpecSchema = z.object({
 });
 
 export const gpuSpecSchema = z.object({
+  gpuChip: gpuChipSchema.optional(),
   lengthMm: positiveIntSchema.optional(),
   tdpWatts: positiveIntSchema.optional(),
   pcie8pin: countSchema.optional(),

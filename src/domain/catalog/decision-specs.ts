@@ -12,6 +12,7 @@ export const DECISION_SPEC_FIELDS: Record<BuildItemCategory, readonly string[]> 
   cpu: ["socket", "tdpWatts", "ptpMaxWatts", "hasIgpu", "m2Lanes", "tier"],
   motherboard: [
     "socket",
+    "chipset",
     "formFactor",
     "ramType",
     "ramSlots",
@@ -22,7 +23,7 @@ export const DECISION_SPEC_FIELDS: Record<BuildItemCategory, readonly string[]> 
     "vrmScore",
     "tier",
   ],
-  gpu: ["tdpWatts", "pcie8pin", "twelveVhpwr", "lengthMm", "vramGb", "tier"],
+  gpu: ["gpuChip", "tdpWatts", "pcie8pin", "twelveVhpwr", "lengthMm", "vramGb", "tier"],
   ram: ["ddrType", "sticks", "heightMm", "tier"],
   storage: ["interface", "tier"],
   psu: ["ratedWatts", "pcie8pin", "twelveVhpwr", "tier"],

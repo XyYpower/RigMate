@@ -83,9 +83,41 @@ const FORM_FACTOR_ALIASES: Record<string, FormFactorValue> = {
   itx: "ITX",
 };
 
+/** 剥离括号备注（"E-ATX（≤280mm 宽）""X99（寨板）"）：备注是编辑注记，不属于规格值本身 */
+function stripParenthetical(value: string): string {
+  return value.replace(/（[^）]*）/g, "").replace(/\([^)]*\)/g, "").trim();
+}
+
 function normalizeFormFactor(value: string): string | undefined {
-  const cleaned = value.replace(/（[^）]*）/g, "").replace(/\([^)]*\)/g, "").trim();
+  const cleaned = stripParenthetical(value);
   return FORM_FACTOR_ALIASES[cleaned.toLowerCase()];
+}
+
+/** 芯片组标准型号形状（B850 / X870E / A620A / H61 / TRX50）；形状不符宁可不写，不猜 */
+const CHIPSET_SHAPE = /^[A-Z]{1,3}\d{2,4}[A-Z]{0,2}$/;
+
+function normalizeChipset(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const cleaned = stripParenthetical(value)
+    .replace(/^(?:AMD|INTEL)[\s-]+/i, "")
+    .replace(/\s+/g, "")
+    .toUpperCase();
+  return CHIPSET_SHAPE.test(cleaned) ? cleaned : undefined;
+}
+
+/**
+ * 产品芯片名：只剥厂商/产品线前缀（等价改写，不改写型号本身）。
+ * "GeForce RTX 5070" → "RTX 5070"；"Radeon RX 9070 XT" → "RX 9070 XT"；"Intel Arc B580" → "Arc B580"。
+ * "Radeon VII" 这类 Radeon 本身就是型号名，不剥。
+ */
+function chipOfModel(model: string | undefined): string | undefined {
+  if (!model) return undefined;
+  const cleaned = model
+    .replace(/^(?:NVIDIA|AMD|Intel)\s+/i, "")
+    .replace(/^GeForce\s+/i, "")
+    .replace(/^Radeon(?=\s+RX\s)/i, "")
+    .trim();
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 function normalizeFormFactors(values: string[]): string[] {
@@ -180,6 +212,7 @@ function mapMotherboard(raw: Raw): SpecRecord {
   return {
     ...perfFields(raw),
     ...(str(raw, "socket") ? { socket: str(raw, "socket")! } : {}),
+    ...(normalizeChipset(str(raw, "chipset")) ? { chipset: normalizeChipset(str(raw, "chipset"))! } : {}),
     ...(ddr ? { ramType: ddr } : {}),
     ...(normalizeFormFactor(str(raw, "formfactor") ?? "") !== undefined
       ? { formFactor: normalizeFormFactor(str(raw, "formfactor") ?? "") as FormFactorValue }
@@ -196,8 +229,10 @@ function mapMotherboard(raw: Raw): SpecRecord {
 }
 
 function mapGpu(raw: Raw): SpecRecord {
+  const gpuChip = chipOfModel(str(raw, "model"));
   return {
     ...perfFields(raw),
+    ...(gpuChip ? { gpuChip } : {}),
     ...(notNull(int(raw, "length_mm")) !== undefined ? { lengthMm: int(raw, "length_mm") } : {}),
     ...(notNull(int(raw, "tgp_w")) !== undefined && int(raw, "tgp_w")! > 0 ? { tdpWatts: int(raw, "tgp_w") } : {}),
     ...parsePowerConnectors(raw),

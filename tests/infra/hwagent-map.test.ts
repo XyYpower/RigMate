@@ -30,6 +30,7 @@ const MOBO_RAW = {
   name_cn: "微星 MAG B850M MORTAR WIFI 迫击炮",
   model: "MAG B850M MORTAR WIFI",
   socket: "AM5",
+  chipset: "B850",
   ddr: ["DDR5"],
   formfactor: "Micro-ATX",
   dimm_slots: 4,
@@ -62,13 +63,14 @@ describe("hwagent 目录映射", () => {
     const mapped = mapHwagentRecord(GPU_RAW, "gpu-nv-4070s", "gpu");
     expect(mapped.name).toBe("RTX 4070 SUPER");
     expect(mapped.nameZh).toBeNull();
-    expect(mapped.spec).toEqual({ lengthMm: 244, tdpWatts: 220, pcie8pin: 2 });
+    expect(mapped.spec).toEqual({ gpuChip: "RTX 4070 SUPER", lengthMm: 244, tdpWatts: 220, pcie8pin: 2 });
   });
 
   it("主板：板型归一 Micro-ATX→mATX，ddr 数组取值，x16 槽数从文本计数", () => {
     const mapped = mapHwagentRecord(MOBO_RAW, "mb-msi-mag-b850m-mortar-wifi", "motherboard");
     expect(mapped.spec).toEqual({
       socket: "AM5",
+      chipset: "B850",
       ramType: "DDR5",
       formFactor: "mATX",
       ramSlots: 4,
@@ -76,6 +78,28 @@ describe("hwagent 目录映射", () => {
       sataPorts: 4,
       pcieX16Slots: 1,
     });
+  });
+
+  it("芯片组：剥离括号备注与厂牌前缀，只留标准型号；形状不符宁可不写", () => {
+    const chipsetOf = (chipset: string) =>
+      mapHwagentRecord({ ...MOBO_RAW, id: "mb-chipset-probe", chipset }, "mb-chipset-probe", "motherboard").spec.chipset;
+    // 数据集真实形态："X99（寨板）""B760（第三方方案）"
+    expect(chipsetOf("X99（寨板）")).toBe("X99");
+    expect(chipsetOf("B760（第三方方案）")).toBe("B760");
+    expect(chipsetOf("AMD B850")).toBe("B850");
+    expect(chipsetOf("A620A")).toBe("A620A");
+    // 非型号形状（自由文本）不写，留给人工裁定
+    expect(chipsetOf("未知芯片组")).toBeUndefined();
+    expect(chipsetOf("B850M 主板")).toBeUndefined();
+  });
+
+  it("GPU 芯片名：只剥厂商/产品线前缀，型号本身不改写", () => {
+    const chipOf = (model: string) => mapHwagentRecord({ ...GPU_RAW, id: "gpu-x", model }, "gpu-x", "gpu").spec.gpuChip;
+    expect(chipOf("NVIDIA GeForce RTX 5070")).toBe("RTX 5070");
+    expect(chipOf("AMD Radeon RX 9070 XT")).toBe("RX 9070 XT");
+    expect(chipOf("Intel Arc B580")).toBe("Arc B580");
+    expect(chipOf("AMD Radeon VII")).toBe("Radeon VII");
+    expect(chipOf("NVIDIA TITAN Xp")).toBe("TITAN Xp");
   });
 
   it("机箱：E-ATX 带括号限宽说明仍归一为 E-ATX", () => {

@@ -17,11 +17,11 @@ RigMate 不追求网上所有硬件，而追求一批能支撑装机决策的高
 
 ### 主板
 
-字段：socket、ramType、formFactor、ramSlots、m2Slots、sataPorts、pcieX16Slots。首选来源：ASUS、MSI、Gigabyte、ASRock 对应型号规格页和手册。不能把 M.2 支持尺寸条目数当物理槽数量，也不能把所有 PCIe 槽都算作 x16。
+字段：socket、chipset、ramType、formFactor、ramSlots、m2Slots、sataPorts、pcieX16Slots。首选来源：ASUS、MSI、Gigabyte、ASRock 对应型号规格页和手册。不能把 M.2 支持尺寸条目数当物理槽数量，也不能把所有 PCIe 槽都算作 x16。`chipset` 只收标准型号（B850 / X870E / Z890），是世代判定的身份字段：数据源里的括号备注（"X99（寨板）"）与厂牌前缀（"AMD B850"）属等价归一，形状不符的自由文本一律不写；不从营销名里解析芯片组。
 
 ### GPU
 
-字段：lengthMm、tdpWatts、pcie8pin、twelveVhpwr。芯片级功耗可参考 NVIDIA/AMD，长度和接口必须来自具体板卡厂商型号页。芯片级记录没有 lengthMm 时保持 unknown，不能用公版卡长度代表非公版卡。
+字段：lengthMm、tdpWatts、pcie8pin、twelveVhpwr、gpuChip。芯片级功耗可参考 NVIDIA/AMD，长度和接口必须来自具体板卡厂商型号页。芯片级记录没有 lengthMm 时保持 unknown，不能用公版卡长度代表非公版卡。`gpuChip` 是产品芯片名（RTX 5070 / RX 9070 XT / Arc B580），用于世代判定；核心代号（TU102、Navi 44）不是芯片名，不写入该字段。
 
 ### 内存
 
