@@ -1,6 +1,12 @@
 import Database from "better-sqlite3";
 import { resolve } from "node:path";
 import { REQUIRED_FIELDS_BY_CATEGORY } from "../src/domain/catalog/audit";
+import {
+  GENERATION_MAX_AGE_DAYS,
+  GENERATION_TABLE,
+  GENERATION_TABLE_VERSION,
+  staleGenerationRows,
+} from "../src/domain/catalog/generations";
 import { loadHwagentReview } from "../src/infra/catalog-import/hwagent/review";
 import { LATEST_SCHEMA_VERSION } from "../src/infra/db/migrate";
 
@@ -17,6 +23,7 @@ import { LATEST_SCHEMA_VERSION } from "../src/infra/db/migrate";
  *   G5 批次报告存在：catalog_import_runs 至少 1 条（可回溯导入历史）。
  *   G6 价格与规格隔离：price_evidence 的 canonical_product_id（如填）必须指向存在的产品。
  *   G7 hw-agent 复核裁定生效：隔离条目在库内必须是 rejected 且有质量事件（重导不得复活错值）。
+ *   G8 平台世代表未过期：current 行的证据抓取日距今不超过 183 天（过期必须对照官网重核）。
  *
  * Task E：runDataReleaseGate(dbPath) 供 fixture 门禁复用（data-release-gate CLI 不变）。
  */
@@ -158,6 +165,19 @@ export function runDataReleaseGate(dbPath: string): CheckResult[] {
         : `违规 ${violations.length} 条：${violations.slice(0, 5).join("、")}`,
     );
   }
+
+  // G8 平台世代表未过期：current 行的证据超过 183 天即失败——"谁是当前主流"必须定期对照官网重核
+  const today = new Date().toISOString().slice(0, 10);
+  const stale = staleGenerationRows(GENERATION_TABLE, today);
+  const currentCount = GENERATION_TABLE.filter((row) => row.status === "current").length;
+  check(
+    "G8",
+    "平台世代表未过期",
+    stale.length === 0,
+    stale.length === 0
+      ? `${GENERATION_TABLE_VERSION}：${currentCount} 条 current 行的证据都在 ${GENERATION_MAX_AGE_DAYS} 天内`
+      : `过期 ${stale.length} 行：${stale.slice(0, 5).map((row) => row.id).join("、")}——请对照官网重新核对并更新抓取日期`,
+  );
 
   db.close();
   return results;

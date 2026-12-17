@@ -5,15 +5,17 @@ import type { PublishStatus } from "./quality";
 import { aliasMatchBlockedByVariantTail, modelPhrases, normalizeModelText } from "./normalize";
 import { decisionSpecsOf } from "./decision-specs";
 import { budgetTargetTiers, isTieredCategory, TIER_SLACK } from "@/domain/design/budget-tiers";
+import { isExcludedByDefault, resolveGeneration, type GenerationMatch } from "./generations";
 
 /**
  * 目录候选检索与排序（内核恢复计划 Task B；M2 分桶召回）。
  *
  * 原则：
  * - 质量门是硬过滤：只有 verified / supported 产品能成为候选，partial/conflicting/stale/rejected/merged 一律排除；
- * - 排序是可测量的规范化线性得分：必填字段完整度 > 预算距离 > 用途/外观匹配 > 已有硬件约束 > 价格证据新鲜度；
+ * - 排序是可测量的规范化线性得分：必填字段完整度 > 预算距离 > 用途/外观匹配 > 已有硬件约束 > 价格证据新鲜度 > 世代；
  * - 候选摘要带 retrievalReasons——每个候选为什么排在这里，必须可解释；
- * - 有 verified 价格时预算距离按金额计；没有价格时不猜金额，改按目录档位贴合预算（budget-tiers）。
+ * - 有 verified 价格时预算距离按金额计；没有价格时不猜金额，改按目录档位贴合预算（budget-tiers）；
+ * - 世代来自世代表（generations.ts）：legacy / out_of_scope 不进默认候选池，用户点名（exact/alias）不受此限。
  */
 
 /** 候选输入形态（loadSourcedCatalog 的行 + 价格上下文可选注入） */
@@ -52,6 +54,8 @@ export type CandidateSummary = {
   bucket?: CandidateBucket;
   /** decisionSpecs 白名单投影（blueprint §6.2）：模型可见的决策字段子集，提示词一律用它替代裸 spec */
   decisionSpecs?: Record<string, unknown>;
+  /** 世代判定（世代表）：null = 字段缺失或表里没有，排序中性 */
+  generation?: GenerationMatch | null;
 };
 
 /** 候选摘要可携带的来源等级：sourceIds 由应用层按证据链回填，领域层保持纯函数 */
@@ -88,6 +92,7 @@ const TIER_OVER_PENALTY = 30;
  * 单类别候选排序。得分为显式加总的线性分（便于测试与解释）：
  *   完整度（0–40）+ 预算（有价格：超支 −30 / 预算内 +20；无价格：按预算档位贴合度 ±20）
  *   + 外观（10）+ 约束（5）+ 价格新鲜度（5）+ 性能分归一化（0–10，来自数据集 perf_score 定序权威）
+ *   + 世代（current +6 / prior 0 / legacy·范围外 −30；后两者还会被默认池策略剔除）
  * 同分时预算内价格更高者靠前（同等条件下选更高档），价格缺失者排在其后。
  * 排序只决定顺序；能不能进方案仍由质量门与上层选择逻辑决定。
  */
@@ -183,6 +188,13 @@ export function rankCandidates(
         reasons.push(`性能分 ${candidate.spec["perfScore"]}${typeof tier === "number" ? ` · 档位 ${tier}/10` : ""}（相对定序）`);
       }
 
+      // 世代：只读 spec 的结构化字段（chipset / socket / gpuChip），解析不到就是中性，不猜
+      const generation = resolveGeneration(candidate.category, candidate.spec);
+      if (generation) {
+        score += generation.score;
+        reasons.push(generation.reason);
+      }
+
       return {
         canonicalId: candidate.id,
         category: candidate.category,
@@ -194,6 +206,7 @@ export function rankCandidates(
         missingFields: missing,
         priceCents: price?.priceCents ?? null,
         retrievalReasons: reasons,
+        generation,
         __score: score,
       };
     })
@@ -228,6 +241,8 @@ export type CategoryRecallStats = {
   rejectedByQuality: number;
   /** 质量门内但名称超长被拒的数量 */
   rejectedByNameLength: number;
+  /** 质量门内但按世代默认剔除的数量（legacy / out_of_scope；用户点名的不计） */
+  excludedByGeneration: number;
 };
 
 /** 默认每类候选数（blueprint §5.4）；用户点名型号时扩到 RECALL_EXACT_K */
@@ -243,6 +258,8 @@ export const RECALL_DIVERSITY_K = 2;
  * - ranked：现有规则排序补满主池；用户点名型号（exact/alias 非空）时 K 扩到 20；
  * - diversity：主池之外补不同性能档 ≤2 条。
  * 硬约束不在此过滤（唯一候选不能被召回层滤掉），仍由方案层规则裁决。
+ * 唯一的软策略是世代：legacy / out_of_scope 的候选不占默认池名额（新装机默认不推停产平台、
+ * 服务器/专业卡），用户点名的 exact/alias 桶不受影响；全是这类候选时才放开。
  */
 export function buildCategoryCandidates(input: {
   entries: RankedCandidate[];
@@ -266,6 +283,7 @@ export function buildCategoryCandidates(input: {
     pooled: 0,
     rejectedByQuality,
     rejectedByNameLength,
+    excludedByGeneration: 0,
   };
 
   const phraseNorms = (input.queries ?? []).flatMap((query) => modelPhrases(query)).map(normalizeModelText);
@@ -316,7 +334,12 @@ export function buildCategoryCandidates(input: {
 
   // 桶序：exact → alias → ranked；桶内保持规则排序
   const named = ranked.filter((candidate) => candidate.bucket !== "ranked");
-  const rest = ranked.filter((candidate) => candidate.bucket === "ranked");
+  const rankedAll = ranked.filter((candidate) => candidate.bucket === "ranked");
+  // 默认池策略（世代表）：已被取代的平台 / 非消费级产品不占默认池名额；用户点名的不受影响；
+  // 只有该类别能选的全是这类候选时才放开（唯一候选不能被召回层滤掉）
+  const rankedEligible = rankedAll.filter((candidate) => !isExcludedByDefault(candidate.generation));
+  const rest = rankedEligible.length > 0 ? rankedEligible : rankedAll;
+  stats.excludedByGeneration = rankedAll.length - rest.length;
   const k = namedIds.size > 0 ? RECALL_EXACT_K : RECALL_DEFAULT_K;
   const pooledList = [...named, ...rest].slice(0, k);
 

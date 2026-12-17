@@ -23,5 +23,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   采集器必须有取值合理区间与撞车回退这类安全阀。
 - **写库前先备份** `data/rigmate.db`。
 - 验证命令：`npm run lint && npm run typecheck && npm test && npm run build`，
-  外加 `npx tsx scripts/data-release-gate.ts`（数据门禁 7 项）。
+  外加 `npx tsx scripts/data-release-gate.ts`（数据门禁 8 项）。
   **E2E 必须在静默机器上跑**，且先清掉 3000 端口的 dev server。
