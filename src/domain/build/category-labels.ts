@@ -1,0 +1,29 @@
+import type { BuildItemCategory } from "./types";
+
+/**
+ * 八类硬件的统一用词（DESIGN.md §6、§1.5 原则 3「词汇全局唯一」）。
+ * 全站同一实体只用这一套名字：处理器 / 主板 / 显卡 / 内存 / 存储 / 电源 / 散热器 / 机箱。
+ * 消费者页面与领域文案一律从这里取词，不再各页面自建词典。
+ */
+export const BUILD_CATEGORY_LABELS: Record<BuildItemCategory, string> = {
+  cpu: "处理器",
+  motherboard: "主板",
+  gpu: "显卡",
+  ram: "内存",
+  storage: "存储",
+  psu: "电源",
+  cooler: "散热器",
+  case: "机箱",
+};
+
+/** 展示与生成的固定类别顺序 */
+export const BUILD_CATEGORY_ORDER: BuildItemCategory[] = [
+  "cpu",
+  "motherboard",
+  "gpu",
+  "ram",
+  "storage",
+  "psu",
+  "cooler",
+  "case",
+];

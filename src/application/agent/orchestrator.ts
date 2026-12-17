@@ -6,6 +6,8 @@ import type { RankedCandidate, VerifiedPriceFact } from "@/domain/catalog/rankin
 import type { CandidateSummary } from "@/domain/catalog/ranking";
 import { generateDesignProposal } from "@/domain/design/proposal";
 import { composeCoherentPicks, namedPicksOf } from "@/domain/design/compose";
+import { TIER_SLACK } from "@/domain/design/budget-tiers";
+import { BUILD_CATEGORY_LABELS } from "@/domain/build/category-labels";
 import { AgentRunState } from "./run-state";
 import { withModelFallback } from "./fallback";
 import { createRunCompatibilityCheckTool } from "./tools/compatibility-tools";
@@ -20,6 +22,38 @@ export type ModelSelection = {
   selectedIds: Partial<Record<BuildItemCategory, string>>;
   rationaleByCategory?: Partial<Record<BuildItemCategory, string>>;
 };
+
+/** 换件提案来源：模型给出，或模型不可用/未改善时由规则兜底 */
+export type SwapSource = "model" | "rule";
+
+/** 一次被采纳的换件（供助手叙述与审计使用） */
+export type SwapRecord = {
+  category: BuildItemCategory;
+  fromLabel: string;
+  toLabel: string;
+  source: SwapSource;
+  /** [换件前, 换件后] 的阻断数 */
+  blocks: [number, number];
+  /** [换件前, 换件后] 的警告数 */
+  warns: [number, number];
+};
+
+const RULE_SWAP_REASON = "原型号与已选配件存在兼容冲突，按目录排序换成同类别里可用的型号。";
+
+/** 规则兜底的替换候选：保持排名顺序（已含预算档位门），且不升档；没有不升档的候选时放开限制 */
+function ruleSwapCandidates(entry: {
+  currentItem: { spec: Record<string, unknown> };
+  candidates: readonly CandidateSummary[];
+}): CandidateSummary[] {
+  const candidates = [...entry.candidates];
+  const currentTier = entry.currentItem.spec["tier"];
+  if (typeof currentTier !== "number") return candidates;
+  const notHigher = candidates.filter((candidate) => {
+    const tier = candidate.spec["tier"];
+    return typeof tier !== "number" || tier <= currentTier + TIER_SLACK;
+  });
+  return notHigher.length > 0 ? notHigher : candidates;
+}
 
 /**
  * 方案生成编排器（v2 Phase 5 §8）。
@@ -58,6 +92,8 @@ export type DesignGenerationOrchestration = {
   poolSize: number;
   /** 质量门候选池（混合建议层的输入）：advice 调用按每类限量取用，正式路径不消费 */
   pool: CandidateSummary[];
+  /** 本次运行中被采纳的换件（模型提案或规则兜底），按采纳顺序 */
+  repairs: readonly SwapRecord[];
 };
 
 export async function orchestrateDesignGeneration(input: {
@@ -171,6 +207,7 @@ export async function orchestrateDesignGeneration(input: {
     catalogSize: retrieved.catalogSize,
     poolSize: pool.length,
     pool,
+    repairs: [],
   };
 
   if (pool.length === 0) {
@@ -270,11 +307,16 @@ export async function orchestrateDesignGeneration(input: {
   let proposal = generated.proposal;
   let findings = generated.findings;
   runState.advance(`已组合 ${proposal.items.length} 个核心配件候选。`);
-  // 有限迭代（next-phase）：检查 → 模型换件 → 再检查，最多 2 轮。
-  // 只有当换件确实减少阻断（或阻断持平且警告减少）时才采纳，否则保留原组合——
-  // 模型不能让冲突或 unknown 变成通过，迭代也不能把方案越改越差。
-  if (input.tryModelSwap && !isDeadlineExceeded(input.attempt)) {
-    const MAX_SWAP_ITERATIONS = 2;
+  // 有限迭代：检查 → 换件 → 再检查，最多 2 轮。每个被点名的类别先问模型（可用时），
+  // 模型给不出或提案未改善时，由规则按排名在同类别候选里找不升档的替换——模型不可用时
+  // 冲突也能自动修复。只有当换件确实减少阻断（或阻断持平且警告减少）时才采纳，否则保留
+  // 原组合——换件不能让冲突或 unknown 变成通过，迭代也不能把方案越改越差。
+  // 用户点名的型号不参与替换（业务规格 §8：不自动替换用户明确保留的硬件）。
+  const repairs: SwapRecord[] = [];
+  const MAX_SWAP_ITERATIONS = 2;
+  // 模型可用时先问模型；无论模型是否可用，只要还有阻断就走规则兜底
+  const canAskModel = Boolean(input.tryModelSwap) && !isDeadlineExceeded(input.attempt);
+  if (canAskModel || findings.some((finding) => finding.status === "block")) {
     for (let iteration = 1; iteration <= MAX_SWAP_ITERATIONS; iteration += 1) {
       const actionable = findings
         .filter((finding) => finding.status === "block" || finding.status === "warn")
@@ -293,6 +335,8 @@ export async function orchestrateDesignGeneration(input: {
           actionable.flatMap((finding) => finding.itemIds.map((itemId) => generated.categoryByItemId[itemId])).filter(Boolean),
         ),
       ]) {
+        // 用户点名的型号不参与替换
+        if (userPins[category]) continue;
         const currentItem = proposal.items.find((item) => item.category === category);
         if (!currentItem) continue;
         const candidates = pool.filter(
@@ -304,59 +348,84 @@ export async function orchestrateDesignGeneration(input: {
       }
       if (implicated.length === 0) break;
 
-      let adopted = false;
+      let adopted: SwapRecord | null = null;
       for (const entry of implicated) {
-        const swap = await input.tryModelSwap({
-          findings: actionable.map((finding) => ({
-            ruleId: finding.ruleId,
-            status: finding.status,
-            conclusion: finding.conclusion,
-            suggestedAction: finding.suggestedAction,
-          })),
-          currentItem: entry.currentItem,
-          candidates: entry.candidates,
-        });
-        if (!swap) continue; // 模型认为该类别没有更优候选
-        if (swap.category !== entry.category) continue; // 类别错配的提案忽略
-        const candidate = entry.candidates.find((candidate) => candidate.canonicalId === swap.catalogId);
-        if (!candidate) continue; // 兜底：池外 ID 不采纳
+        // ① 模型提案（可用时）；类别错配或池外 ID 的提案忽略
+        const proposals: Array<{ catalogId: string; reason: string; source: SwapSource }> = [];
+        if (canAskModel) {
+          const swap = await input.tryModelSwap!({
+            findings: actionable.map((finding) => ({
+              ruleId: finding.ruleId,
+              status: finding.status,
+              conclusion: finding.conclusion,
+              suggestedAction: finding.suggestedAction,
+            })),
+            currentItem: entry.currentItem,
+            candidates: entry.candidates,
+          });
+          if (swap && swap.category === entry.category && entry.candidates.some((candidate) => candidate.canonicalId === swap.catalogId)) {
+            proposals.push({ catalogId: swap.catalogId, reason: swap.reason, source: "model" });
+          }
+        }
+        // ② 规则兜底：还有阻断时，按排名在同类别候选里找不升档的替换
+        if (actionable.some((finding) => finding.status === "block")) {
+          for (const candidate of ruleSwapCandidates(entry)) {
+            if (!proposals.some((proposal) => proposal.catalogId === candidate.canonicalId)) {
+              proposals.push({ catalogId: candidate.canonicalId, reason: RULE_SWAP_REASON, source: "rule" });
+            }
+          }
+        }
 
-        const regenerated = generateDesignProposal({
-          requestId: input.requestId,
-          intent: input.intent,
-          candidates: pool,
-          version: 1,
-          preferredIds: { ...preferredIds, [entry.category]: swap.catalogId },
-          rationaleByCategory: { ...rationaleByCategory, [entry.category]: swap.reason },
-          qualityContextByCanonicalId: qualityByCanonicalId,
-          compatibilityCheck: (items) => {
-            const checked = tools.runCompatibilityCheck({
-              items: items.map((item) => ({
-                category: item.category,
-                label: item.label,
-                spec: item.spec,
-                fieldQuality: item.fieldQuality,
-              })),
-            });
-            compatibilityToolRuleIds = checked.map((item) => item.ruleId);
-            return [...checked];
-          },
-        });
-        if (regenerated.status !== "ok") continue;
-        const before = proposal.compatibility;
-        const after = regenerated.proposal.compatibility;
-        const improved =
-          after.blockCount < before.blockCount ||
-          (after.blockCount === before.blockCount && after.warnCount < before.warnCount);
-        if (!improved) continue; // 未减少阻断/警告的换件不采纳
-        proposal = regenerated.proposal;
-        findings = regenerated.findings;
-        adopted = true;
-        runState.log(
-          `第 ${iteration} 轮换件：${entry.category} → ${swap.catalogId}（阻断 ${before.blockCount}→${after.blockCount}，警告 ${before.warnCount}→${after.warnCount}）。`,
-          { retrievalIds: [swap.catalogId] },
-        );
-        break;
+        for (const swap of proposals) {
+          const regenerated = generateDesignProposal({
+            requestId: input.requestId,
+            intent: input.intent,
+            candidates: pool,
+            version: 1,
+            preferredIds: { ...preferredIds, [entry.category]: swap.catalogId },
+            rationaleByCategory: { ...rationaleByCategory, [entry.category]: swap.reason },
+            qualityContextByCanonicalId: qualityByCanonicalId,
+            compatibilityCheck: (items) => {
+              const checked = tools.runCompatibilityCheck({
+                items: items.map((item) => ({
+                  category: item.category,
+                  label: item.label,
+                  spec: item.spec,
+                  fieldQuality: item.fieldQuality,
+                })),
+              });
+              compatibilityToolRuleIds = checked.map((item) => item.ruleId);
+              return [...checked];
+            },
+          });
+          if (regenerated.status !== "ok") continue;
+          const before = proposal.compatibility;
+          const after = regenerated.proposal.compatibility;
+          const improved =
+            after.blockCount < before.blockCount ||
+            (after.blockCount === before.blockCount && after.warnCount < before.warnCount);
+          if (!improved) continue; // 未减少阻断/警告的换件不采纳
+          const fromLabel = proposal.items.find((item) => item.category === entry.category)?.label ?? entry.currentItem.label;
+          const toLabel = regenerated.proposal.items.find((item) => item.category === entry.category)?.label ?? swap.catalogId;
+          const record: SwapRecord = {
+            category: entry.category,
+            fromLabel,
+            toLabel,
+            source: swap.source,
+            blocks: [before.blockCount, after.blockCount],
+            warns: [before.warnCount, after.warnCount],
+          };
+          proposal = regenerated.proposal;
+          findings = regenerated.findings;
+          repairs.push(record);
+          adopted = record;
+          runState.log(
+            `第 ${iteration} 轮换件：${BUILD_CATEGORY_LABELS[entry.category]}「${fromLabel}」→「${toLabel}」（阻断 ${before.blockCount}→${after.blockCount}，警告 ${before.warnCount}→${after.warnCount}）。`,
+            { retrievalIds: [swap.catalogId] },
+          );
+          break;
+        }
+        if (adopted) break;
       }
       if (!adopted) {
         runState.log(`第 ${iteration} 轮换件未产生可采纳的更优组合，保留原方案。`);
@@ -389,6 +458,7 @@ export async function orchestrateDesignGeneration(input: {
       usedModelPath,
       selectedCategoryCount: Object.keys(preferredIds ?? {}).length,
       grounding,
+      repairs,
       runtimeEvents: runState.all(),
     };
   }
@@ -414,6 +484,7 @@ export async function orchestrateDesignGeneration(input: {
     usedModelPath,
     selectedCategoryCount: Object.keys(preferredIds ?? {}).length,
     grounding,
+    repairs,
     runtimeEvents: runState.all(),
   };
   } catch (error) {
@@ -436,6 +507,7 @@ export async function orchestrateDesignGeneration(input: {
       catalogSize: 0,
       poolSize: 0,
       pool: [],
+      repairs: [],
     };
   }
 }

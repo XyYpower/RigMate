@@ -278,7 +278,7 @@ describe("有限迭代：检查 → 模型换件 → 再检查", () => {
     expect(swapEvent?.retrievalIds).toContain("mb-am5-y");
   });
 
-  it("换件未减少阻断：保留原组合并停止迭代", async () => {
+  it("模型换件未减少阻断：不采纳，规则兜底继续找到可用替换", async () => {
     const outcome = await orchestrateDesignGeneration({
       requestId: "00000000-0000-4000-8000-00000000b002",
       intent: INTENT,
@@ -292,11 +292,78 @@ describe("有限迭代：检查 → 模型换件 → 再检查", () => {
           : null,
     });
     expect(outcome.status).toBe("ok");
+    // 模型给的 AM4 板没有改善 → 不采纳；规则按排名找到 AM5 板 → 冲突解除
+    expect(outcome.proposal?.compatibility.blockCount).toBe(0);
+    expect(outcome.proposal?.items.find((item) => item.category === "motherboard")?.label).toBe("AM5 Board Y");
+    expect(outcome.repairs).toHaveLength(1);
+    expect(outcome.repairs[0]).toMatchObject({
+      category: "motherboard",
+      fromLabel: "AM4 Board X",
+      toLabel: "AM5 Board Y",
+      source: "rule",
+      blocks: [1, 0],
+    });
+    // 换件留痕用类别词与型号名，不露目录 ID
+    const swapEvent = outcome.runtimeEvents.find((event) => event.message.includes("第 1 轮换件"));
+    expect(swapEvent?.message).toContain("阻断 1→0");
+    expect(swapEvent?.message).toContain("主板");
+    expect(swapEvent?.message).not.toContain("mb-am5-y");
+  });
+
+  it("池内没有可行替换：保留原组合并如实留痕，不硬换", async () => {
+    const am4Only = incompatiblePool.filter((entry) => entry.id !== "mb-am5-y");
+    const outcome = await orchestrateDesignGeneration({
+      requestId: "00000000-0000-4000-8000-00000000b005",
+      intent: INTENT,
+      attempt: attempt(),
+      categories: ["cpu", "motherboard", "case"],
+      retrieve: () => ({ catalogSize: am4Only.length, entries: am4Only, priceByCanonicalId: new Map() }),
+      tryModelSelection: picksAm4Board,
+      tryModelSwap: async (input) =>
+        input.currentItem.category === "motherboard"
+          ? { category: "motherboard", catalogId: "mb-am4-z", reason: "再试一块 AM4" }
+          : null,
+    });
+    expect(outcome.status).toBe("ok");
     // 阻断保留：换件没有改善就不得采纳
     expect(outcome.proposal?.compatibility.blockCount).toBe(1);
     expect(outcome.proposal?.items.find((item) => item.category === "motherboard")?.label).toBe("AM4 Board X");
     const stopEvent = outcome.runtimeEvents.find((event) => event.message.includes("未产生可采纳的更优组合"));
     expect(stopEvent).toBeTruthy();
+    expect(outcome.repairs).toEqual([]);
+  });
+
+  it("用户点名的型号不参与换件：冲突如实保留，不替换用户保留的硬件", async () => {
+    const context = incompatibleRetrieve();
+    const tools = createAgentTools(context);
+    // 用户点名了 AM4 主板（exact 桶）：它与池里唯一的 AM5 CPU 冲突
+    tools.searchCatalog = ({ category }) =>
+      incompatiblePool
+        .filter((entry) => entry.category === category)
+        .map((entry) => ({
+          canonicalId: entry.id,
+          category: entry.category,
+          name: entry.name,
+          spec: entry.spec,
+          qualityStatus: "supported" as const,
+          sourceIds: [],
+          missingFields: [],
+          priceCents: null,
+          retrievalReasons: [],
+          bucket: entry.id === "mb-am4-x" ? ("exact" as const) : ("ranked" as const),
+        }));
+    const outcome = await orchestrateDesignGeneration({
+      requestId: "00000000-0000-4000-8000-00000000b006",
+      intent: INTENT,
+      attempt: attempt(),
+      categories: ["cpu", "motherboard", "case"],
+      retrieve: () => context,
+      tools,
+    });
+    expect(outcome.status).toBe("ok");
+    expect(outcome.proposal?.compatibility.blockCount).toBe(1);
+    expect(outcome.proposal?.items.find((item) => item.category === "motherboard")?.label).toBe("AM4 Board X");
+    expect(outcome.repairs).toEqual([]);
   });
 
   it("迭代有界：模型反复提议也最多 2 轮", async () => {
