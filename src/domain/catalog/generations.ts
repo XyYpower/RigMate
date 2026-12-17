@@ -151,7 +151,7 @@ const INTEL_1700_QUOTE =
   "Intel Core Desktop processors (14th gen) use the LGA1700 socket and require motherboards based on Intel 700 Series Desktop Chipsets and Intel 600 Series Desktop Chipsets.";
 const INTEL_OLD_GEN_QUOTE =
   "11th Gen, 10th Gen, 9th Gen, 8th Gen, 7th Gen and 6th Generation Intel Desktop Processors aren't compatible";
-const SCOPE_QUOTE = "产品范围：消费级台式机 DIY；服务器 / 工作站 / HEDT 暂不覆盖（用户 2026-12-17 确认）";
+const SCOPE_QUOTE = "面向消费级台式机 DIY。服务器、工作站、HEDT（至强、线程撕裂者）、专业卡 / 计算卡 / 矿卡不在推荐范围内（产品范围，2026-12-17 用户确认）";
 
 const am5 = (key: string, status: GenerationStatus, quote: string, note?: string): GenerationRow => ({
   kind: "chipset",

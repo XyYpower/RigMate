@@ -98,6 +98,22 @@ npm run catalog:collect-cn -- --vendor msi --limit 200 --write                # 
 **AM5 新款（X870E / B850 / Z890）没有在中文站发布**，因此**不存在可逆向的接口**。
 需要的主力型号（9800X3D / 4070S 配的主板）恰恰在这一批里。
 
+### 2026-12-17 更正：上面的「404」结论不成立
+
+上面三个 404 是 **URL 写错造成的软 404**，不是新型号没发布。实测（2026-12-17，本机匿名 curl）：
+
+```
+[Motherboard/MAG-B850-TOMAHAWK-MAX-WIFI/Specification]  → 200，19 行带标签规格
+[Motherboard/MAG-B850M-MORTAR-WIFI/Specification]        → 200：CPU → Socket AM5 ／ Storage → 3x M.2 (Qty) ／ PCB Info → mATX
+[Motherboard/MAG-B860M-MORTAR-WIFI/Specification]        → 200
+[Motherboard/MPG-X870E-CARBON-WIFI/Specification]        → 200
+[Motherboard/MPG-X870E-EDGE-DDR5/Specification]          → 200 但仅 11.5KB，软 404（无规格行）
+```
+
+msi.cn 已换 **Nuxt 新模板**：规格是服务端渲染的带标签行（`<div class="cellTitle">CPU</div><div class="cellContent">…Socket AM5</div>`），同样的文本也在 `__NUXT__` 载荷里。旧适配器找的 `ul#itembox` / `#pdtb .tr` 已不存在——"解析不出来"是**模板换了**，不是没有数据。主板质量门要的 socket / DDR / 内存槽数 / M.2 数量 / 板型，新模板一页全有，且是官网一手。
+
+所以 §4 的"天花板"对 msi.cn 不成立。真正的缺口只有两类：旧适配器要按新模板重写（数据线待办）；以及微星规格页本身不给的字段（显卡 TDP、电源接口数、散热器高度）。
+
 ---
 
 ## 4. 硬结论：爬虫这条路的天花板
@@ -115,6 +131,8 @@ ramType 解析成功 12 / 203     ← 质量门硬要求
 
 **结论：管道是可信的，但源头给不出够用的数据。**
 爬虫拿不到价格（msi.cn 不公开售价），所以**即使规格补齐，预算排序依然激活不了**。
+
+> 2026-12-17 补注：这里的"给不出"只对**旧模板**成立——socket / ramType 解析失败是因为新页面换了模板，不是官网没给（见 §3 末尾的更正）。价格那条仍然成立。
 
 ---
 

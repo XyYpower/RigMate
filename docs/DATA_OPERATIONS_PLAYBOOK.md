@@ -113,3 +113,26 @@ Application 新增 catalog review service，提供创建待审核、接受字段
 ## 13. 对外表达
 
 产品不写“100% 准确”“全网最低价”“权威数据库”。建议显示：规格来源、已核验字段数量、待补充字段、价格地区/渠道/日期、兼容规则和未知项。可信来自可复核过程，而不是口号。
+
+## 14. hw-agent 数据集的复核裁定（2026-12-17）
+
+现状必须说清楚：候选池主力 hw-agent 精选库（1181 条）**没有逐条出处**，README 写的"官网规格页 / 京东规格实采、人工校验"无法逐字段回溯。实测它既有整条幻觉（微星 MPG Z860——Intel 800 系没有这个芯片组；RTX 4050——只有笔记本版本），也有成批的系统性错值（Ryzen 9000 120W 档的 PPT 被写成 TDP；12/13 代 Intel 与 Core Ultra 5 的 PL2 多处不符；8 条 RTX 20 系被写成 GTX）。其中 PPT / PL2 直接进电源规格计算。
+
+处理方式不是改数据集文件（下次采集会被覆盖），而是复核裁定文件 `data/catalog/hwagent-review.json`：
+
+- `quarantine`：整条隔离。库内 `quality_status → rejected` 并留质量事件；不再进候选池。
+- `corrections`：字段更正。`exact` 要求 `from` 与当前数据集值完全相等，`replace` 要求 `find` 子串存在——对不上导入直接报错，裁定过期必须重新复核。
+- 每条裁定必须带证据（url + 原文摘录 + 抓取日期）。官网优先；拿不到官网原文时如实标注来源等级，两源冲突又无法裁决的字段**留空，不猜**。
+- 导入（`npm run catalog:import-hw -- --db`）确定性套用裁定；门禁 G7 保证已隔离的行不会因重导复活。
+
+复核线索从哪来：`npm run catalog:crosscheck-hw`（只读）拿 BuildCores OpenDB 做三件事——身份比对（型号数字会跨厂撞车，命中必须厂牌 + 插槽都一致）、字段比对（两源都有的数值不一致就列出）、枚举检查（芯片组/插槽不在已知集合里直接标红）。报告写 `data/report/hwagent-crosscheck.json`。"找不到"不等于"错误"：大陆特供型号 BuildCores 本来就少。裁定是人做的，脚本只给线索。
+
+## 15. 平台世代表维护
+
+`src/domain/catalog/generations.ts` 是"新装机该优先哪一代"的唯一事实源，是数据不是提示词。改动规则：
+
+- 改任何一行都要带新的出处、摘录、抓取日期，并更新 `GENERATION_TABLE_VERSION`；模块加载即做 schema 校验与 GPU 样例顺序自检，坏表在测试期就炸。
+- **季度复核一次**，外加**新平台/新系列上市时立即复核**（Intel、AMD 新插槽与芯片组，NVIDIA / AMD / Intel 新显卡系列）。只盯 `current` 行：它们的证据超过 183 天，门禁 G8 失败。
+- 状态判定规则固定：`current` 官网当前主推的最新一代；`prior` 被取代恰好一代且官网仍保留；`legacy` 被取代两代及以上或官网页面已下线；`out_of_scope` 非消费级台式机。
+- 新增品类字段时同步 `resolveGeneration`：世代只认结构化字段（主板 `chipset`、CPU `socket`、显卡 `gpuChip`），解析不到返回 null。
+- 大陆网络直连情况（2026-12-17 实测）：AMD、NVIDIA 中国站、TechPowerUp、msi.cn、asus.com.cn、ZOL 可达；维基百科超时；intel.com 网页对本机拒绝访问（Intel 芯片组简报 PDF 在 `cdrdv2-public.intel.com` 可下载，ARK 规格页需换通道抓取）；京东规格参数匿名拿不到（搜索进风控、移动端只有标题和商品介绍），只能人工截图/粘贴。
