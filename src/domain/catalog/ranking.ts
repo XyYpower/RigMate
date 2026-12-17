@@ -4,6 +4,7 @@ import { requiredFieldsOf } from "./quality";
 import type { PublishStatus } from "./quality";
 import { aliasMatchBlockedByVariantTail, modelPhrases, normalizeModelText } from "./normalize";
 import { decisionSpecsOf } from "./decision-specs";
+import { budgetTargetTiers, isTieredCategory, TIER_SLACK } from "@/domain/design/budget-tiers";
 
 /**
  * 目录候选检索与排序（内核恢复计划 Task B；M2 分桶召回）。
@@ -12,7 +13,7 @@ import { decisionSpecsOf } from "./decision-specs";
  * - 质量门是硬过滤：只有 verified / supported 产品能成为候选，partial/conflicting/stale/rejected/merged 一律排除；
  * - 排序是可测量的规范化线性得分：必填字段完整度 > 预算距离 > 用途/外观匹配 > 已有硬件约束 > 价格证据新鲜度；
  * - 候选摘要带 retrievalReasons——每个候选为什么排在这里，必须可解释；
- * - 没有 verified 价格时预算距离按中性处理，不猜价格。
+ * - 有 verified 价格时预算距离按金额计；没有价格时不猜金额，改按目录档位贴合预算（budget-tiers）。
  */
 
 /** 候选输入形态（loadSourcedCatalog 的行 + 价格上下文可选注入） */
@@ -78,10 +79,15 @@ function missingFieldsOf(candidate: RankedCandidate): string[] {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** 档位项（无已审核价格时预算的落点）：贴合目标档位 +20，每偏一档 −5；高出目标 TIER_SLACK 档以上每档 −30 */
+const TIER_MATCH_BONUS = 20;
+const TIER_DISTANCE_COST = 5;
+const TIER_OVER_PENALTY = 30;
+
 /**
  * 单类别候选排序。得分为显式加总的线性分（便于测试与解释）：
- *   完整度（0–40）+ 预算（超支 −30 / 预算内 +20）+ 外观（10）+ 约束（5）+ 价格新鲜度（5）
- *   + 性能分归一化（0–10，来自数据集 perf_score 定序权威）
+ *   完整度（0–40）+ 预算（有价格：超支 −30 / 预算内 +20；无价格：按预算档位贴合度 ±20）
+ *   + 外观（10）+ 约束（5）+ 价格新鲜度（5）+ 性能分归一化（0–10，来自数据集 perf_score 定序权威）
  * 同分时预算内价格更高者靠前（同等条件下选更高档），价格缺失者排在其后。
  * 排序只决定顺序；能不能进方案仍由质量门与上层选择逻辑决定。
  */
@@ -93,6 +99,7 @@ export function rankCandidates(
 ): CandidateSummary[] {
   const appearanceTerms = intent.appearance.map((term) => term.trim().toLowerCase()).filter(Boolean);
   const constraintTerms = intent.constraints.map((term) => term.trim().toLowerCase()).filter(Boolean);
+  const budgetTargets = budgetTargetTiers(intent);
   // perf_score 归一化基准：类目内最大值（数据集口径：定序用，非跑分原值）
   const maxPerf = Math.max(
     0,
@@ -134,7 +141,21 @@ export function rankCandidates(
       } else if (price !== null) {
         reasons.push(`已有已审核价格 ¥${(price.priceCents / 100).toLocaleString("zh-CN")}（未设预算，不参与预算排序）`);
       } else if (intent.budgetCents !== null) {
-        reasons.push("暂无已审核价格，预算匹配无法参与排序");
+        // 没有已审核价格：预算改用目录档位落地（经验口径，只定档不定价）
+        const tier = candidate.spec["tier"];
+        const target = budgetTargets && isTieredCategory(candidate.category) ? budgetTargets[candidate.category] : undefined;
+        if (typeof tier === "number" && Number.isFinite(tier) && target !== undefined) {
+          const delta = tier - target;
+          if (delta > TIER_SLACK) {
+            score -= TIER_OVER_PENALTY * (delta - TIER_SLACK);
+            reasons.push(`档位 ${tier} 高出预算目标档位 ${target}（暂无已审核价格，按档位控制预算）`);
+          } else {
+            score += TIER_MATCH_BONUS - TIER_DISTANCE_COST * Math.abs(delta);
+            reasons.push(`档位 ${tier}，预算目标档位 ${target}（暂无已审核价格，按档位匹配预算）`);
+          }
+        } else {
+          reasons.push("暂无已审核价格，目录也没有档位，预算无法参与排序");
+        }
       }
 
       const ageDays = price ? (Date.parse(now) - Date.parse(price.capturedAt)) / DAY_MS : null;

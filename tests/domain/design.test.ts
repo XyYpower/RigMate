@@ -80,6 +80,31 @@ describe("质量门候选检索（内核恢复 Task A/B）", () => {
     expect(tightBudget[0]!.retrievalReasons.join("；")).toContain("在预算内");
     expect(highBudget.find((candidate) => candidate.canonicalId === "gpu-rtx4060")).toBeDefined();
   });
+
+  it("没有已审核价格时按预算档位排序：预算越低档位越低，理由如实标注价格口径", () => {
+    const gpus = fixtureCatalogEntries().filter((entry) => entry.category === "gpu");
+    const plain = { ...INTENT, useCases: [], appearance: [], constraints: [] };
+    const noPrices = new Map();
+
+    // 1 万预算 → 显卡目标 7 档：4070 SUPER（tier 7）排第一
+    const midBudget = rankCandidates(gpus as RankedCandidate[], { ...plain, budgetCents: 1_000_000 }, noPrices);
+    expect(midBudget[0]!.canonicalId).toBe("gpu-rtx4070s");
+    expect(midBudget[0]!.retrievalReasons.join("；")).toContain("暂无已审核价格");
+    expect(midBudget[0]!.retrievalReasons.join("；")).toContain("预算目标档位 7");
+
+    // 6 千预算 → 显卡目标 5 档：4060（tier 5）排第一，4070 SUPER 因高出目标档位被压到后面
+    const lowBudget = rankCandidates(gpus as RankedCandidate[], { ...plain, budgetCents: 600_000 }, noPrices);
+    expect(lowBudget[0]!.canonicalId).toBe("gpu-rtx4060");
+    expect(lowBudget.find((candidate) => candidate.canonicalId === "gpu-rtx4070s")!.retrievalReasons.join("；")).toContain(
+      "高出预算目标档位",
+    );
+
+    // 目录没有档位的类别（电源/散热器）预算仍按中性处理，理由保留「暂无已审核价格」
+    const coolers = fixtureCatalogEntries().filter((entry) => entry.category === "cooler");
+    const rankedCooler = rankCandidates(coolers as RankedCandidate[], { ...plain, budgetCents: 600_000 }, noPrices)[0]!;
+    expect(rankedCooler.retrievalReasons.join("；")).toContain("暂无已审核价格");
+    expect(rankedCooler.retrievalReasons.join("；")).not.toContain("预算目标档位");
+  });
 });
 
 describe("方案生成（内核恢复 Task A/C）", () => {
