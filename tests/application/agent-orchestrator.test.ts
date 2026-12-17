@@ -236,7 +236,8 @@ describe("Agent 编排器（Phase 5）", () => {
 });
 
 describe("有限迭代：检查 → 模型换件 → 再检查", () => {
-  // 合成池：AM4 主板 + AM5 CPU 必然产生 R-CPU-MB-001 阻断；换 AM5 主板即解除
+  // 合成池：AM4 主板 + AM5 CPU 必然产生 R-CPU-MB-001 阻断；换 AM5 主板即解除。
+  // 规则路径本身会避开冲突（约束感知选件），所以这里的冲突都由模型选择强制选出 AM4 主板来制造。
   const incompatiblePool: RankedCandidate[] = [
     { id: "cpu-am5-a", category: "cpu", name: "AM5 CPU A", aliases: [], spec: { socket: "AM5", tdpWatts: 120 }, qualityStatus: "supported" },
     { id: "mb-am4-x", category: "motherboard", name: "AM4 Board X", aliases: [], spec: { socket: "AM4", ramType: "DDR5", formFactor: "ATX", ramSlots: 4, m2Slots: 2, sataPorts: 4, pcieX16Slots: 1 }, qualityStatus: "supported" },
@@ -249,6 +250,9 @@ describe("有限迭代：检查 → 模型换件 → 再检查", () => {
     return { catalogSize: incompatiblePool.length, entries: incompatiblePool, priceByCanonicalId: new Map() };
   }
 
+  /** 模型选错板：强制 AM4 主板进入方案，制造插槽冲突 */
+  const picksAm4Board = async () => ({ selectedIds: { motherboard: "mb-am4-x" } });
+
   it("换件减少阻断：采纳并在事件中留痕", async () => {
     const outcome = await orchestrateDesignGeneration({
       requestId: "00000000-0000-4000-8000-00000000b001",
@@ -256,6 +260,7 @@ describe("有限迭代：检查 → 模型换件 → 再检查", () => {
       attempt: attempt(),
       categories: ["cpu", "motherboard", "case"],
       retrieve: incompatibleRetrieve,
+      tryModelSelection: picksAm4Board,
       tryModelSwap: async (input) => {
         expect(input.findings[0]?.ruleId).toBe("R-CPU-MB-001");
         // 规则同时点名 CPU 与主板：cpu 无替换候选不会进入换件询问；
@@ -280,6 +285,7 @@ describe("有限迭代：检查 → 模型换件 → 再检查", () => {
       attempt: attempt(),
       categories: ["cpu", "motherboard", "case"],
       retrieve: incompatibleRetrieve,
+      tryModelSelection: picksAm4Board,
       tryModelSwap: async (input) =>
         input.currentItem.category === "motherboard"
           ? { category: "motherboard", catalogId: "mb-am4-z", reason: "换成另一块 AM4（不解决问题）" }
@@ -301,6 +307,7 @@ describe("有限迭代：检查 → 模型换件 → 再检查", () => {
       attempt: attempt(),
       categories: ["cpu", "motherboard", "case"],
       retrieve: incompatibleRetrieve,
+      tryModelSelection: picksAm4Board,
       tryModelSwap: async (input) => {
         if (input.currentItem.category !== "motherboard") return null;
         calls += 1;
@@ -310,5 +317,19 @@ describe("有限迭代：检查 → 模型换件 → 再检查", () => {
     expect(outcome.status).toBe("ok");
     expect(outcome.proposal?.compatibility.blockCount).toBe(0);
     expect(calls).toBe(1); // 第一轮已解决阻断，后续无发现即停止
+  });
+
+  it("没有模型：约束感知的规则选件直接避开冲突，不进入换件迭代", async () => {
+    const outcome = await orchestrateDesignGeneration({
+      requestId: "00000000-0000-4000-8000-00000000b004",
+      intent: INTENT,
+      attempt: attempt(),
+      categories: ["cpu", "motherboard", "case"],
+      retrieve: incompatibleRetrieve,
+    });
+    expect(outcome.status).toBe("ok");
+    expect(outcome.proposal?.compatibility.blockCount).toBe(0);
+    expect(outcome.proposal?.items.find((item) => item.category === "motherboard")?.label).toBe("AM5 Board Y");
+    expect(outcome.runtimeEvents.some((event) => event.message.includes("轮换件"))).toBe(false);
   });
 });

@@ -1,0 +1,138 @@
+import type { BuildItem, BuildItemCategory, Finding } from "@/domain/build/types";
+import type { StructuredIntent } from "@/contracts/design";
+import type { CandidateSummary } from "@/domain/catalog/ranking";
+import { existingPartCategories } from "./revision";
+import { transientItemOf, type CandidateQualityContext } from "./proposal";
+
+/**
+ * 约束感知的规则选件：先定平台，再让后面的类别受已选件约束。
+ *
+ * 规则路径此前每类直接取排名第一的候选，跨类目约束（插槽、内存代际、尺寸、供电）
+ * 要等整份方案生成后才检查，冲突只能事后换件。这里用同一套确定性规则当裁判，
+ * 在挑每一件时就避开会与已选件冲突的候选：
+ * - 顺序 cpu → motherboard → cooler → ram → gpu → case → psu → storage（先平台、后受约束的类别）；
+ * - 每类按排名逐个试（排名已含预算档位门），取第一个既无阻断也无警告的候选；
+ *   整类都做不到时退回"阻断最少、警告最少"的那个，交给后续换件迭代与核验台如实呈现；
+ * - pins（用户点名型号 / 模型已选的类别）先落位且不会被换掉——不替换用户明确保留的硬件；
+ * - 电源优先取满足容量的最小功率（数据集口径：峰值 × 1.25 ≤ 额定），不为余量多花预算。
+ *
+ * 这里的 check 只用于"挑选"，不是方案结论的来源：方案摘要与主张仍由编排器注入的
+ * 兼容检查工具在整份方案上复核（唯一检查来源）。
+ */
+
+export const COMPOSE_ORDER: BuildItemCategory[] = [
+  "cpu",
+  "motherboard",
+  "cooler",
+  "ram",
+  "gpu",
+  "case",
+  "psu",
+  "storage",
+];
+
+/** 电源余量口径：额定功率至少是估算峰值的 1.25 倍（与 R-PSU-001 的 20% 余量告警一致） */
+const PSU_HEADROOM = 1.25;
+/** 与 R-PSU-001 相同的主板/内存/存储/散热基线功耗 */
+const OTHER_COMPONENTS_BASELINE_WATTS = 80;
+
+export type ComposeInput = {
+  /** 类别 → 候选（保持排名顺序） */
+  byCategory: ReadonlyMap<BuildItemCategory, CandidateSummary[]>;
+  intent: StructuredIntent;
+  /** 兼容裁判：必须接受不完整清单（规则对缺项返回 null，unknown 不视为阻断） */
+  check: (items: BuildItem[]) => Finding[];
+  /** 必选件（canonicalId）：先落位且不被替换 */
+  pins?: Partial<Record<BuildItemCategory, string>>;
+  qualityContextByCanonicalId?: ReadonlyMap<string, CandidateQualityContext>;
+};
+
+type Chosen = { candidate: CandidateSummary; item: BuildItem };
+
+type ConstraintScore = { blocks: number; warns: number };
+
+function scoreOf(check: ComposeInput["check"], chosen: readonly Chosen[], item: BuildItem): ConstraintScore {
+  const findings = check([...chosen.map((entry) => entry.item), item]);
+  return {
+    blocks: findings.filter((finding) => finding.status === "block").length,
+    warns: findings.filter((finding) => finding.status === "warn").length,
+  };
+}
+
+function isCleaner(next: ConstraintScore, current: ConstraintScore): boolean {
+  return next.blocks < current.blocks || (next.blocks === current.blocks && next.warns < current.warns);
+}
+
+/** 估算整机峰值（与 R-PSU-001 同公式）；CPU 功耗未知时返回 null，电源保持排名顺序 */
+function estimatedPeakWatts(chosen: readonly Chosen[]): number | null {
+  const cpu = chosen.find((entry) => entry.candidate.category === "cpu");
+  const gpu = chosen.find((entry) => entry.candidate.category === "gpu");
+  const cpuWatts = cpu?.candidate.spec["ptpMaxWatts"] ?? cpu?.candidate.spec["tdpWatts"];
+  if (typeof cpuWatts !== "number") return null;
+  const gpuWatts = gpu?.candidate.spec["tdpWatts"];
+  return cpuWatts + (typeof gpuWatts === "number" ? gpuWatts : 0) + OTHER_COMPONENTS_BASELINE_WATTS;
+}
+
+/** 电源：够用的里面功率最小的排前面，其余保持排名顺序跟在后面 */
+function orderForCategory(category: BuildItemCategory, bucket: readonly CandidateSummary[], chosen: readonly Chosen[]): CandidateSummary[] {
+  if (category !== "psu") return [...bucket];
+  const peak = estimatedPeakWatts(chosen);
+  if (peak === null) return [...bucket];
+  const isSufficient = (candidate: CandidateSummary) => {
+    const rated = candidate.spec["ratedWatts"];
+    return typeof rated === "number" && rated >= peak * PSU_HEADROOM;
+  };
+  return [
+    ...bucket.filter(isSufficient).sort((a, b) => Number(a.spec["ratedWatts"]) - Number(b.spec["ratedWatts"])),
+    ...bucket.filter((candidate) => !isSufficient(candidate)),
+  ];
+}
+
+/** 各类别里用户点名的型号（exact 优先于 alias，各取第一条）——这些是 pins，不参与替换 */
+export function namedPicksOf(pool: readonly CandidateSummary[]): Partial<Record<BuildItemCategory, string>> {
+  const picks: Partial<Record<BuildItemCategory, string>> = {};
+  const categories = [...new Set(pool.map((candidate) => candidate.category))];
+  for (const category of categories) {
+    const named = pool.find((candidate) => candidate.category === category && candidate.bucket === "exact")
+      ?? pool.find((candidate) => candidate.category === category && candidate.bucket === "alias");
+    if (named) picks[category] = named.canonicalId;
+  }
+  return picks;
+}
+
+export function composeCoherentPicks(input: ComposeInput): Partial<Record<BuildItemCategory, string>> {
+  const exclude = new Set(existingPartCategories(input.intent.existingParts));
+  const chosen: Chosen[] = [];
+  const picks: Partial<Record<BuildItemCategory, string>> = {};
+
+  const choose = (candidate: CandidateSummary): Chosen => {
+    const item = transientItemOf(candidate, input.qualityContextByCanonicalId?.get(candidate.canonicalId));
+    chosen.push({ candidate, item });
+    picks[candidate.category] = candidate.canonicalId;
+    return chosen[chosen.length - 1]!;
+  };
+
+  // 第一遍：pins 先落位（用户点名 / 模型已选），后续类别围绕它们选
+  for (const category of COMPOSE_ORDER) {
+    if (exclude.has(category)) continue;
+    const pinnedId = input.pins?.[category];
+    const pinned = pinnedId ? input.byCategory.get(category)?.find((candidate) => candidate.canonicalId === pinnedId) : undefined;
+    if (pinned) choose(pinned);
+  }
+
+  // 第二遍：其余类别按约束传播逐个挑选
+  for (const category of COMPOSE_ORDER) {
+    if (exclude.has(category) || picks[category]) continue;
+    const bucket = input.byCategory.get(category) ?? [];
+    if (bucket.length === 0) continue;
+    let best: { candidate: CandidateSummary; score: ConstraintScore } | null = null;
+    for (const candidate of orderForCategory(category, bucket, chosen)) {
+      const item = transientItemOf(candidate, input.qualityContextByCanonicalId?.get(candidate.canonicalId));
+      const score = scoreOf(input.check, chosen, item);
+      if (!best || isCleaner(score, best.score)) best = { candidate, score };
+      if (score.blocks === 0 && score.warns === 0) break;
+    }
+    choose(best!.candidate);
+  }
+  return picks;
+}

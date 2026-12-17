@@ -149,6 +149,29 @@ function candidateToItem(
   };
 }
 
+/**
+ * 候选 → 规则检查用的瞬态配件（带字段质量层：质量不可用的字段只能得到 unknown 结论）。
+ * 方案生成与约束感知选件（compose.ts）共用同一构造，保证两边喂给规则的形态一致。
+ */
+export function transientItemOf(
+  candidate: Pick<CandidateSummary, "category" | "name" | "spec" | "canonicalId">,
+  quality?: CandidateQualityContext,
+): BuildItem {
+  const parsed = buildItemInputSchema.parse({
+    category: candidate.category,
+    label: candidate.name,
+    spec: candidate.spec,
+    source: `catalog:${candidate.canonicalId}`,
+  });
+  return {
+    ...parsed,
+    id: randomUUID(),
+    buildId: "proposal",
+    createdAt: new Date().toISOString(),
+    fieldQuality: quality && Object.keys(quality.fieldQuality).length > 0 ? quality.fieldQuality : undefined,
+  };
+}
+
 export function generateDesignProposal(input: DesignGenerationInput): DesignGenerationResult {
   // 已有硬件的类别不再生成购置候选（"我已有电源"→ 方案不含电源）
   const exclude = new Set(existingPartCategories(input.intent.existingParts));
@@ -183,21 +206,9 @@ export function generateDesignProposal(input: DesignGenerationInput): DesignGene
   }
 
   // 规则检查在带字段质量层的瞬态配件上运行：质量不可用的字段只能得到 unknown 结论
-  const transientItems: BuildItem[] = picked.map(({ candidate, item }) => {
-    const parsed = buildItemInputSchema.parse({
-      category: candidate.category,
-      label: candidate.name,
-      spec: candidate.spec,
-      source: `catalog:${candidate.canonicalId}`,
-    });
-    return {
-      ...parsed,
-      id: randomUUID(),
-      buildId: "proposal",
-      createdAt: new Date().toISOString(),
-      fieldQuality: Object.keys(item.fieldQuality).length > 0 ? item.fieldQuality : undefined,
-    };
-  });
+  const transientItems: BuildItem[] = picked.map(({ candidate }) =>
+    transientItemOf(candidate, input.qualityContextByCanonicalId?.get(candidate.canonicalId)),
+  );
   const findings = (input.compatibilityCheck ?? runBuildChecks)(transientItems);
 
   // 价格结论只汇总已审核证据价格；未计价件不按零元计入（与预算余量计同一纪律）

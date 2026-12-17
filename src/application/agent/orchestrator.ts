@@ -5,8 +5,10 @@ import type { BuildItemCategory } from "@/domain/build/types";
 import type { RankedCandidate, VerifiedPriceFact } from "@/domain/catalog/ranking";
 import type { CandidateSummary } from "@/domain/catalog/ranking";
 import { generateDesignProposal } from "@/domain/design/proposal";
+import { composeCoherentPicks, namedPicksOf } from "@/domain/design/compose";
 import { AgentRunState } from "./run-state";
 import { withModelFallback } from "./fallback";
+import { createRunCompatibilityCheckTool } from "./tools/compatibility-tools";
 import { validateProposalGrounding, downgradeUnverifiedPrices, type GroundingReport } from "./validator";
 import { isDeadlineExceeded, type AgentAttempt, type AgentRuntimeEvent } from "./runtime-types";
 import type { AgentClaim } from "@/contracts/agent";
@@ -208,6 +210,25 @@ export async function orchestrateDesignGeneration(input: {
       errorCode: "MODEL_DEADLINE",
     });
   }
+
+  // 落位：模型只负责它选中的类别，其余类别（或整条规则路径）由约束感知选件围绕已选件补齐；
+  // 用户点名的型号先落位且优先于模型选择——不替换用户明确保留的硬件。
+  // 挑选用的裁判是一个独立的领域规则实例：方案摘要与主张仍只来自下面注入的兼容检查工具。
+  const byCategory = new Map<BuildItemCategory, CandidateSummary[]>();
+  for (const candidate of pool) {
+    const bucket = byCategory.get(candidate.category);
+    if (bucket) bucket.push(candidate);
+    else byCategory.set(candidate.category, [candidate]);
+  }
+  const userPins = namedPicksOf(pool);
+  const selectionCheck = createRunCompatibilityCheckTool();
+  preferredIds = composeCoherentPicks({
+    byCategory,
+    intent: input.intent,
+    check: (items) => [...selectionCheck({ items })],
+    pins: { ...preferredIds, ...userPins },
+    qualityContextByCanonicalId: qualityByCanonicalId,
+  });
 
   const generated = generateDesignProposal({
     requestId: input.requestId,
