@@ -137,6 +137,33 @@ describe("约束感知的规则选件", () => {
     expect(namedPicksOf(pool)).toEqual({ gpu: "gpu-exact" });
   });
 
+  it("取舍提醒不能把候选顶到超预算的型号后面：预算口径排在警告之前", () => {
+    // 预算 4,000 → 显卡目标档位 4（放宽到 5）；处理器 9 档已先落位
+    const intent = parseDesignIntent({ rawInput: "4000 预算" });
+    const pool = [
+      { ...AM5_CPU, spec: { socket: "AM5", tdpWatts: 65, ptpMaxWatts: 120, tier: 9 }, priceCents: 359_900 },
+      // 档位 5：预算口径内，但与 9 档处理器相差 4 档 → 一条取舍提醒
+      candidate("gpu", "gpu-in-budget-imbalance", { tdpWatts: 115, tier: 5 }),
+      // 档位 7：高出预算目标档位 2 档 → 超预算，但没有警告
+      candidate("gpu", "gpu-over-budget", { tdpWatts: 200, tier: 7 }),
+    ];
+    const picks = composeCoherentPicks({ byCategory: byCategoryOf(pool), intent, check: runBuildChecks });
+    expect(picks.gpu).toBe("gpu-in-budget-imbalance");
+  });
+
+  it("真正的兼容阻断仍优先于预算：不为了省钱选装不上的型号", () => {
+    const intent = parseDesignIntent({ rawInput: "4000 预算" });
+    const pool = [
+      AM5_CPU,
+      // 插槽不匹配（阻断）但价格在预算内
+      { ...candidate("motherboard", "mb-am4-cheap", { socket: "AM4", ramType: "DDR5", formFactor: "ATX", ramSlots: 4, m2Slots: 2, sataPorts: 4, pcieX16Slots: 1 }), priceCents: 300_000 },
+      // 平台一致，但价格超出整机预算
+      { ...candidate("motherboard", "mb-am5-pricey", { socket: "AM5", ramType: "DDR5", formFactor: "ATX", ramSlots: 4, m2Slots: 2, sataPorts: 4, pcieX16Slots: 1 }), priceCents: 500_000 },
+    ];
+    const picks = composeCoherentPicks({ byCategory: byCategoryOf(pool), intent, check: runBuildChecks });
+    expect(picks.motherboard).toBe("mb-am5-pricey");
+  });
+
   it("瞬态件带上字段质量层，供规则按 unknown 处理不可用字段", () => {
     const item: BuildItem = transientItemOf(AM5_CPU, { fieldQuality: { socket: "stale" }, evidenceSourceIds: ["src-1"] });
     expect(item.fieldQuality).toEqual({ socket: "stale" });

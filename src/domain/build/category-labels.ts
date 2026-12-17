@@ -27,3 +27,8 @@ export const BUILD_CATEGORY_ORDER: BuildItemCategory[] = [
   "cooler",
   "case",
 ];
+
+/** 类别清单的中文说法：面向用户的文案里不再出现 cpu / motherboard 这类内部键 */
+export function buildCategoryLabels(categories: readonly BuildItemCategory[]): string {
+  return categories.map((category) => BUILD_CATEGORY_LABELS[category]).join("、");
+}

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createAgentAttempt, orchestrateDesignGeneration } from "@/application/agent/orchestrator";
 import { parseDesignIntent } from "@/domain/design/intent";
+import { STEP_FAILURE_TEXT } from "@/domain/design/narrative";
 import type { RankedCandidate } from "@/domain/catalog/ranking";
 import { createAgentTools } from "@/application/agent/tools/registry";
 
@@ -180,6 +181,29 @@ describe("Agent 编排器（Phase 5）", () => {
     });
     // 规则路径仍然给出完整方案
     expect(outcome.proposal?.items.length).toBe(8);
+  });
+
+  it("过程文案是用户语言：不含内部术语与类别内部键，原始回退原因只留在审计字段", async () => {
+    const outcome = await orchestrateDesignGeneration({
+      requestId: "00000000-0000-4000-8000-00000000a009",
+      intent: INTENT,
+      attempt: attempt(),
+      categories: [...CATEGORIES],
+      retrieve: fixtureRetrieve,
+      tryModelSelection: async () => null,
+    });
+    for (const text of outcome.runtimeEvents.map((runtimeEvent) => runtimeEvent.message)) {
+      expect(text).not.toContain("质量门");
+      expect(text).not.toContain("安全筛查");
+      expect(text).not.toMatch(/已检索 (cpu|motherboard|gpu|ram|storage|psu|cooler|case)/);
+    }
+    // 逐类检索行用中文类别名，仍保留「命中 N 个候选」（会话页检索摘要依赖）
+    expect(outcome.runtimeEvents.some((runtimeEvent) => runtimeEvent.message.startsWith("主板：命中 "))).toBe(true);
+    // 用户看到的是统一说法；模型名与原始原因只在 fallback 审计字段里
+    const anomaly = outcome.runtimeEvents.find((runtimeEvent) => runtimeEvent.phase === "anomaly");
+    expect(anomaly?.message).toBe(STEP_FAILURE_TEXT.selection);
+    expect(anomaly?.fallback?.reason).toContain("模型路径");
+    expect(anomaly?.fallback?.from).toBe("test-model");
   });
 
   it("池空：empty_pool + EMPTY_CANDIDATE_POOL，不产出方案", async () => {

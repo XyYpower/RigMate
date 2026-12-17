@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { resolve } from "node:path";
 import { REQUIRED_FIELDS_BY_CATEGORY } from "../src/domain/catalog/audit";
+import { loadHwagentReview } from "../src/infra/catalog-import/hwagent/review";
 import { LATEST_SCHEMA_VERSION } from "../src/infra/db/migrate";
 
 /**
@@ -15,6 +16,7 @@ import { LATEST_SCHEMA_VERSION } from "../src/infra/db/migrate";
  *   G4 conflicting / stale 产品有 conflict/deprecated 质量事件留痕（降级必须可追溯）。
  *   G5 批次报告存在：catalog_import_runs 至少 1 条（可回溯导入历史）。
  *   G6 价格与规格隔离：price_evidence 的 canonical_product_id（如填）必须指向存在的产品。
+ *   G7 hw-agent 复核裁定生效：隔离条目在库内必须是 rejected 且有质量事件（重导不得复活错值）。
  *
  * Task E：runDataReleaseGate(dbPath) 供 fixture 门禁复用（data-release-gate CLI 不变）。
  */
@@ -116,6 +118,46 @@ export function runDataReleaseGate(dbPath: string): CheckResult[] {
     danglingPrices.c === 0,
     danglingPrices.c === 0 ? "无悬空价格绑定" : `${danglingPrices.c} 条价格证据指向不存在的产品`,
   );
+
+  // G7 hw-agent 复核裁定生效：隔离条目在库内必须是 rejected 且有质量事件留痕
+  // （数据集重导会把行写回 supported；这道门保证已裁定的错值不会复活）
+  let review;
+  try {
+    review = loadHwagentReview();
+  } catch (error) {
+    review = null;
+    check("G7", "hw-agent 复核裁定生效", false, `复核裁定文件不可用：${(error as Error).message}`);
+  }
+  if (review) {
+    const violations: string[] = [];
+    for (const decision of review.file.quarantine) {
+      const id = `hw-${decision.sourceId}`;
+      const row = db
+        .prepare("SELECT quality_status, merged_into FROM canonical_products WHERE id = ?")
+        .get(id) as { quality_status: string; merged_into: string | null } | undefined;
+      if (!row || row.merged_into !== null) continue; // 库内不存在/已并入他条：无需隔离
+      if (row.quality_status !== "rejected") {
+        violations.push(`${id} 状态为 ${row.quality_status}`);
+        continue;
+      }
+      const events = (
+        db
+          .prepare(
+            "SELECT count(*) AS c FROM data_quality_events WHERE canonical_product_id = ? AND event_type IN ('deprecated', 'corrected')",
+          )
+          .get(id) as { c: number }
+      ).c;
+      if (events === 0) violations.push(`${id} 无质量事件`);
+    }
+    check(
+      "G7",
+      "hw-agent 复核裁定生效",
+      violations.length === 0,
+      violations.length === 0
+        ? `${review.file.quarantine.length} 条隔离裁定在库内均已生效`
+        : `违规 ${violations.length} 条：${violations.slice(0, 5).join("、")}`,
+    );
+  }
 
   db.close();
   return results;

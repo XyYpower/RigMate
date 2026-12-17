@@ -36,6 +36,8 @@
 !/data/catalog/
 /data/catalog/*
 !/data/catalog/hwagent/
+# hw-agent 数据集的复核裁定（隔离 + 字段更正，带证据）：必须进 git，导入时确定性套用
+!/data/catalog/hwagent-review.json
 
 # misc
 .DS_Store

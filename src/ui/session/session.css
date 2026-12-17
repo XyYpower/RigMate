@@ -160,6 +160,19 @@
   font-size: var(--wb-text-sm); color: var(--wb-ink-muted);
 }
 
+/* ---------- 助手发言（message 事件）：对话气泡，与过程行（相位/工具）分开 ---------- */
+.session-item-message .session-item-mark { background: var(--wb-accent); }
+.session-assistant-label {
+  display: block; margin-bottom: 5px;
+  font-size: var(--wb-text-xs); font-weight: 700; color: var(--wb-ink-faint); letter-spacing: 0.04em;
+}
+.session-assistant-text {
+  margin: 0; padding: 10px 14px;
+  background: var(--wb-surface); border: 1px solid var(--wb-hairline);
+  border-radius: 12px 12px 3px 12px;
+  font-size: var(--wb-text-base); line-height: 1.7; color: var(--wb-ink);
+}
+
 /* ---------- 方案卡 ---------- */
 .session-proposal-wrap { display: flex; flex-direction: column; gap: 6px; }
 .session-proposal-diff-hint { margin: 0; font-size: var(--wb-text-xs); color: var(--wb-ink-faint); }

@@ -6,6 +6,8 @@ import {
   initialSessionState,
   type SessionSnapshot,
 } from "@/ui/session/session-state";
+import { anomalyTextOfItem, failureTextOf, toolMetaOf, toolSummaryOf } from "@/ui/session/tool-renderers";
+import { STEP_FAILURE_TEXT } from "@/domain/design/narrative";
 
 // 会话状态投影回归（agent-ui P2）：seq 幂等去重、时间线折叠、快照引导补缺口。
 
@@ -160,6 +162,44 @@ describe("会话状态投影（session-state）", () => {
       expect(item.errorCode).toBe("MODEL_FALLBACK");
       expect(item.fallback?.to).toBe("rule-engine");
     }
+  });
+
+  it("message（助手发言）进时间线，不改动追问状态与运行态", () => {
+    const state = replay([
+      { type: "user_message", runId: RUN_ID, text: "2 万预算" },
+      { type: "message", runId: RUN_ID, text: "明白：预算 20,000 元。我现在开始搭配。" },
+    ]);
+    expect(state.timeline.map((item) => item.kind)).toEqual(["user", "message"]);
+    const message = state.timeline[1];
+    expect(message?.kind === "message" && message.text).toContain("我现在开始搭配");
+    expect(state.question).toBeNull();
+    expect(state.runStatus).toBe("idle");
+  });
+});
+
+describe("失败与异常的用户说法（tool-renderers）", () => {
+  it("工具失败行按步骤替换成统一说法，原始报错不外露", () => {
+    const legacy = {
+      kind: "tool" as const,
+      seq: 1,
+      tool: "select_catalog_candidates",
+      state: "error" as const,
+      detail: "模型回复不可解析（Unexpected non-whitespace character after JSON）",
+      resultIds: [],
+      at: "t",
+    };
+    expect(toolSummaryOf(legacy)).toBe(STEP_FAILURE_TEXT.selection);
+    expect(failureTextOf({ ...legacy, tool: "generate_advice" })).toBe(STEP_FAILURE_TEXT.advice);
+    expect(failureTextOf({ ...legacy, tool: "unknown_tool" })).toBe("这一步没有成功，已用备用方式继续。");
+  });
+
+  it("异常行有 errorCode 时用统一说法；未知工具不再落到「工具调用」兜底标签", () => {
+    expect(anomalyTextOfItem({ kind: "anomaly", seq: 1, message: "原始原因", errorCode: "MODEL_DEADLINE", at: "t" })).toBe(
+      "AI 响应超时，已改用目录排序来搭配。",
+    );
+    expect(anomalyTextOfItem({ kind: "anomaly", seq: 1, message: "旧事件文案", at: "t" })).toBe("旧事件文案");
+    expect(toolMetaOf("generate_reference_prices").label).toBe("参考价估算");
+    expect(toolMetaOf("generate_advice").label).toBe("经验建议");
   });
 });
 

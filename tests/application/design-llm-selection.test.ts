@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  budgetTierCap,
+  proposeSwapWithLlm,
   renderCatalogSelectionPrompt,
   selectCatalogCandidatesWithLlm,
   validateSelectionOutput,
@@ -117,5 +119,101 @@ describe("受约束的候选选择（内核恢复 Task D）", () => {
     expect(prompt).toContain("verifiedPriceCents");
     expect(prompt).not.toContain("sourceIds");
     expect(prompt).not.toContain("canonicalProductId");
+  });
+});
+
+describe("预算档位守卫（selection-v2：提示词 + tierCap 兜底）", () => {
+  // 1 万 + 游戏：目标档位 gpu 8 / cpu 6 / motherboard 5 / ram 6 / storage 6 / case 5，各放宽 1 档
+  const intent = {
+    budgetCents: 1_000_000,
+    useCases: ["游戏"],
+    appearance: [],
+    existingParts: [],
+    constraints: [],
+    region: "中国大陆",
+  };
+
+  function gpu(id: string, tier: number, priceCents: number | null, bucket: CandidateSummary["bucket"]): CandidateSummary {
+    return {
+      canonicalId: id,
+      category: "gpu",
+      name: id,
+      spec: { tier, tdpWatts: 200 },
+      qualityStatus: "supported",
+      sourceIds: [],
+      missingFields: [],
+      priceCents,
+      retrievalReasons: [],
+      bucket,
+    };
+  }
+
+  it("提示词附带预算目标档位；没有预算时不带", () => {
+    const prompt = renderCatalogSelectionPrompt({ intent, candidates: [gpu("gpu-x", 8, null, "ranked")] });
+    expect(prompt).toContain("预算目标档位");
+    expect(prompt).toContain('"gpu":8');
+    expect(prompt).toContain('"cpu":6');
+    const noBudget = renderCatalogSelectionPrompt({
+      intent: { ...intent, budgetCents: null },
+      candidates: [gpu("gpu-x", 8, null, "ranked")],
+    });
+    expect(noBudget).not.toContain("预算目标档位");
+  });
+
+  it("无已审核价格且高出目标档位 1 档以上的选择被忽略（类别交给规则）；有价格或用户点名的不受限", () => {
+    const cap = budgetTierCap(intent);
+    expect(cap).toEqual({ gpu: 9, cpu: 7, motherboard: 6, ram: 7, storage: 7, case: 6 });
+    const pool = [
+      gpu("gpu-tier10", 10, null, "ranked"),
+      gpu("gpu-tier10-priced", 10, 8_000_00, "ranked"),
+      gpu("gpu-tier10-named", 10, null, "exact"),
+      gpu("gpu-tier9", 9, null, "ranked"),
+    ];
+    const overTier = validateSelectionOutput(pool, [{ category: "gpu", catalogId: "gpu-tier10", reason: "更强" }], cap);
+    expect(overTier.ok && overTier.data.selectedIds).toEqual({});
+
+    const atCap = validateSelectionOutput(pool, [{ category: "gpu", catalogId: "gpu-tier9", reason: "压线" }], cap);
+    expect(atCap.ok && atCap.data.selectedIds).toEqual({ gpu: "gpu-tier9" });
+    const priced = validateSelectionOutput(
+      pool,
+      [{ category: "gpu", catalogId: "gpu-tier10-priced", reason: "有价格按价格算" }],
+      cap,
+    );
+    expect(priced.ok && priced.data.selectedIds).toEqual({ gpu: "gpu-tier10-priced" });
+    const named = validateSelectionOutput(pool, [{ category: "gpu", catalogId: "gpu-tier10-named", reason: "点名" }], cap);
+    expect(named.ok && named.data.selectedIds).toEqual({ gpu: "gpu-tier10-named" });
+  });
+
+  it("selectCatalogCandidatesWithLlm 接入守卫：模型硬选旗舰显卡时这条选择不生效", async () => {
+    const pool = [gpu("gpu-tier10", 10, null, "ranked"), gpu("gpu-tier7", 7, null, "ranked")];
+    const result = await selectCatalogCandidatesWithLlm({
+      intent,
+      candidates: pool,
+      config,
+      fetchImpl: llmFetchWith('{"selections":[{"category":"gpu","catalogId":"gpu-tier10","reason":"性能最强"}]}'),
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.selectedIds).toEqual({});
+  });
+
+  it("换件不能借机升档：无已审核价格的替换件高出被换件 1 档以上被拒绝，由规则兜底", async () => {
+    const currentGpu = { category: "gpu" as const, label: "当前显卡", spec: { tier: 6 } };
+    const pool = [gpu("gpu-tier9", 9, null, "ranked"), gpu("gpu-tier7", 7, null, "ranked")];
+    const overTier = await proposeSwapWithLlm({
+      findings: [{ ruleId: "R-X", status: "block", conclusion: "冲突", suggestedAction: "换件" }],
+      currentItem: currentGpu,
+      candidates: pool,
+      config,
+      fetchImpl: llmFetchWith('{"selections":[{"category":"gpu","catalogId":"gpu-tier9","reason":"解决冲突"}]}'),
+    });
+    expect(overTier).toEqual({ ok: false, reason: "换件提案的型号高出被换件的档位上限" });
+    const withinCap = await proposeSwapWithLlm({
+      findings: [{ ruleId: "R-X", status: "block", conclusion: "冲突", suggestedAction: "换件" }],
+      currentItem: currentGpu,
+      candidates: pool,
+      config,
+      fetchImpl: llmFetchWith('{"selections":[{"category":"gpu","catalogId":"gpu-tier7","reason":"解决冲突"}]}'),
+    });
+    expect(withinCap).toEqual({ ok: true, data: { category: "gpu", catalogId: "gpu-tier7", reason: "解决冲突" } });
   });
 });

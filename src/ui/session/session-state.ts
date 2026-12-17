@@ -12,6 +12,7 @@ import type { DesignProposal, DesignRequest, DesignResult, ProposalChange } from
 export type TimelineItem =
   | { kind: "run_started"; seq: number; runNumber: number; model: string; at: string }
   | { kind: "user"; seq: number; text: string; at: string }
+  | { kind: "message"; seq: number; text: string; at: string }
   | { kind: "phase"; seq: number; phase: string; message: string; at: string }
   | {
       kind: "tool";
@@ -87,6 +88,10 @@ export function applyEnvelope(state: SessionState, envelope: RigEnvelope): Sessi
       break;
     case "user_message":
       item = { kind: "user", seq: envelope.seq, text: payload.text, at };
+      break;
+    case "message":
+      // 助手发言（模型零参与的模板叙述）：进时间线，不触碰 question / runStatus
+      item = { kind: "message", seq: envelope.seq, text: payload.text, at };
       break;
     case "phase":
       item = { kind: "phase", seq: envelope.seq, phase: payload.phase, message: payload.message, at };

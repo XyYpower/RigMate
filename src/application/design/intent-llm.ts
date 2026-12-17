@@ -4,6 +4,7 @@ import { completeJson, type LlmConfig, type LlmJsonResult } from "@/infra/llm/cl
 import type { CandidateSummary } from "@/domain/catalog/ranking";
 import type { BuildItemCategory } from "@/domain/build/types";
 import type { ConversationContext } from "@/domain/design/conversation-context";
+import { budgetTargetTiers, TIER_SLACK, TIERED_CATEGORIES } from "@/domain/design/budget-tiers";
 import { getAgentPrompt } from "@/application/agent/prompts/registry";
 
 /**
@@ -161,7 +162,12 @@ export function renderCatalogSelectionPrompt(input: {
   intent: StructuredIntent;
   candidates: readonly CandidateSummary[];
 }): string {
-  return `用户意图：${JSON.stringify(input.intent)}\n可选候选（均已通过质量门）：${JSON.stringify(
+  // 预算目标档位（budget-tiers）：提示词与守卫（tierCap）用同一张表——模型越线的选择会被忽略
+  const targets = budgetTargetTiers(input.intent);
+  const budgetPlan = targets
+    ? `\n预算目标档位（没有已审核价格的候选不要高出 1 档以上，除非用户点名）：${JSON.stringify(targets)}`
+    : "";
+  return `用户意图：${JSON.stringify(input.intent)}${budgetPlan}\n可选候选（均已通过质量门）：${JSON.stringify(
     input.candidates.map((candidate) => ({
       catalogId: candidate.canonicalId,
       category: candidate.category,
@@ -176,15 +182,41 @@ export function renderCatalogSelectionPrompt(input: {
 }
 
 /**
+ * 预算档位上限（守卫用）：各类别目标档位 + 允许浮动；没有预算返回空表 = 不限制。
+ * 只约束没有已审核价格的候选（有价格按价格算）。
+ */
+export function budgetTierCap(
+  intent: Pick<StructuredIntent, "budgetCents" | "useCases">,
+): Partial<Record<BuildItemCategory, number>> {
+  const targets = budgetTargetTiers(intent);
+  if (!targets) return {};
+  const cap: Partial<Record<BuildItemCategory, number>> = {};
+  for (const category of TIERED_CATEGORIES) cap[category] = targets[category] + TIER_SLACK;
+  return cap;
+}
+
+/** 无已审核价格的候选高出档位上限即越线；有价格按价格算，用户点名的型号（exact/alias）不受限 */
+function exceedsTierCap(entry: CandidateSummary, tierCap: Partial<Record<BuildItemCategory, number>>): boolean {
+  if (entry.priceCents !== null) return false;
+  if (entry.bucket === "exact" || entry.bucket === "alias") return false;
+  const cap = tierCap[entry.category];
+  const tier = entry.spec["tier"];
+  if (cap === undefined || typeof tier !== "number" || !Number.isFinite(tier)) return false;
+  return tier > cap;
+}
+
+/**
  * 选件守卫（纯函数，评测与运行时共用）：
  * - 非法 ID / 类别不符 / 质量状态缺失（候选池外）→ 整体拒绝；
  * - 重复类别 → 忽略后续（保留首个）；
  * - 未知类别 → 忽略该条；
+ * - 无已审核价格且高出档位上限（tierCap）→ 忽略该条，类别交给规则排序；
  * 返回 ok=false 时调用方必须回退规则式排序。
  */
 export function validateSelectionOutput(
   candidates: readonly CandidateSummary[],
   selections: Array<{ category: string; catalogId: string; reason: string }>,
+  tierCap: Partial<Record<BuildItemCategory, number>> = {},
 ): LlmJsonResult<CatalogSelection> {
   const allowed = new Map(candidates.map((candidate) => [candidate.canonicalId, candidate] as const));
   const selectedIds: Partial<Record<BuildItemCategory, string>> = {};
@@ -199,6 +231,7 @@ export function validateSelectionOutput(
       return { ok: false, reason: "模型选择了未通过质量门的候选" };
     }
     const category = entry.category;
+    if (exceedsTierCap(entry, tierCap)) continue;
     if (selectedIds[category]) continue;
     selectedIds[category] = entry.canonicalId;
     rationaleByCategory[category] = selection.reason;
@@ -226,7 +259,7 @@ export async function selectCatalogCandidatesWithLlm(input: {
     fetchImpl: input.fetchImpl,
   });
   if (!result.ok) return result;
-  return validateSelectionOutput(input.candidates, result.data.selections);
+  return validateSelectionOutput(input.candidates, result.data.selections, budgetTierCap(input.intent));
 }
 
 // ---- 检查结果驱动的换件（next-phase：检查 → 模型换件 → 再检查 有限迭代）----
@@ -304,13 +337,22 @@ export async function proposeSwapWithLlm(input: {
   if (selection.category !== input.currentItem.category) {
     return { ok: false, reason: "换件提案的类别与被点名部件不符" };
   }
-  const guard = validateSelectionOutput(input.candidates, [selection]);
+  // 换件不能借机升档花钱：没有已审核价格的替换件不得高出被换件档位 1 档以上
+  // （规则兜底同口径；池内实在没有不升档的候选时由规则兜底放开）
+  const currentTier = input.currentItem.spec["tier"];
+  const swapCap: Partial<Record<BuildItemCategory, number>> =
+    typeof currentTier === "number" && Number.isFinite(currentTier)
+      ? { [input.currentItem.category]: currentTier + TIER_SLACK }
+      : {};
+  const guard = validateSelectionOutput(input.candidates, [selection], swapCap);
   if (!guard.ok) return guard;
+  const catalogId = guard.data.selectedIds[input.currentItem.category];
+  if (!catalogId) return { ok: false, reason: "换件提案的型号高出被换件的档位上限" };
   return {
     ok: true,
     data: {
       category: input.currentItem.category,
-      catalogId: guard.data.selectedIds[input.currentItem.category]!,
+      catalogId,
       reason: selection.reason,
     },
   };

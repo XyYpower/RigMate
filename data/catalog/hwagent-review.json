@@ -1,0 +1,477 @@
+{
+  "schemaVersion": 1,
+  "_doc": "hw-agent 数据集（data/catalog/hwagent/）的复核裁定。导入时确定性套用，数据集重导不会让已裁定的错值复活。quarantine = 整条隔离（库内 quality_status → rejected 并留质量事件，不再进候选池）；corrections = 字段更正（exact：from 必须与当前数据集值完全相等；replace：find 子串必须存在）——不一致时导入直接报错，防止裁定过期。每条裁定必须带证据：url + quote（原文摘录）+ capturedAt。",
+  "quarantine": [
+    {
+      "sourceId": "mb-msi-mpg-z860-carbon-wifi",
+      "method": "not_in_official_lineup",
+      "decidedAt": "2026-12-17",
+      "reason": "Intel LGA1851 消费级芯片组只有 Z890 / B860 / H810，不存在 Z860；BuildCores OpenDB 3701 条主板无任何 Z860 记录，公开检索也无此型号。判定为采集幻觉。",
+      "evidence": [
+        {
+          "url": "https://cdrdv2-public.intel.com/842318/intel-800-series-chipset-brief-public.pdf",
+          "quote": "Intel 800 Series Chipsets with Intel Core Ultra Desktop Processors (Series 2) — CHIPSET H810 (Value) / CHIPSET B860 (Mainstream) / CHIPSET Z890 (Enthusiast)",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "sourceId": "gpu-nv-4050",
+      "method": "not_in_official_lineup",
+      "decidedAt": "2026-12-17",
+      "reason": "RTX 4050 只有笔记本版本；NVIDIA 中国站 RTX 40 系列台式机产品线未列出 RTX 4050，BuildCores OpenDB 3862 条显卡记录也无此芯片。台式机装机目录不应收录。",
+      "evidence": [
+        {
+          "url": "https://www.nvidia.cn/geforce/graphics-cards/40-series/",
+          "quote": "性能 RTX 4090 D RTX 4080 SUPER RTX 4070 Ti SUPER RTX 4070 SUPER RTX 4070 RTX 4060 Ti RTX 4060",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    }
+  ],
+  "corrections": [
+    {
+      "kind": "exact",
+      "sourceId": "amd-9950x3d2",
+      "field": "ptp_max",
+      "from": 230,
+      "to": 270,
+      "decidedAt": "2026-12-17",
+      "reason": "PPT 两源冲突（数据集 230 / BuildCores 270）。TechPowerUp 记录 TDP 200W、PPT 270W，与 BuildCores 一致；230 是 170W TDP 档的 PPT，不适用于这颗 200W TDP 的型号。",
+      "evidence": [
+        {
+          "url": "https://www.techpowerup.com/cpu-specs/ryzen-9-9950x3d2-dual-edition.c4375",
+          "quote": "TDP: 200 W PPT: 270 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "amd-9950x3d2",
+      "field": "l3_mb",
+      "from": 160,
+      "to": 192,
+      "decidedAt": "2026-12-17",
+      "reason": "AMD 官网产品页：L3 Cache 192 MB。",
+      "evidence": [
+        {
+          "url": "https://www.amd.com/en/products/processors/desktops/ryzen/9000-series/amd-ryzen-9-9950x3d2-dual-edition.html",
+          "quote": "L3 Cache 192 MB Default TDP 200W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "amd-9950x3d2",
+      "field": "release_year",
+      "from": 2025,
+      "to": 2026,
+      "decidedAt": "2026-12-17",
+      "reason": "AMD 官网产品页：Launch Date 4/22/26。",
+      "evidence": [
+        {
+          "url": "https://www.amd.com/en/products/processors/desktops/ryzen/9000-series/amd-ryzen-9-9950x3d2-dual-edition.html",
+          "quote": "Launch Date 4/22/26",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "replace",
+      "sourceIds": [
+        "amd-9950x3d2"
+      ],
+      "field": "note",
+      "find": "2025 新增 Dual Edition 固件版本",
+      "replace": "2026-04-22 上市的双 CCD 3D V-Cache 独立型号（不是固件版本）",
+      "decidedAt": "2026-12-17",
+      "reason": "这是独立上市的型号，不是固件版本；上市时间以 AMD 官网为准。",
+      "evidence": [
+        {
+          "url": "https://www.amd.com/en/products/processors/desktops/ryzen/9000-series/amd-ryzen-9-9950x3d2-dual-edition.html",
+          "quote": "AMD Ryzen 9 9950X3D2 Dual Edition Desktop Processor — Launch Date 4/22/26",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "replace",
+      "sourceIds": [
+        "gpu-nv-2080ti",
+        "gpu-nv-2080s",
+        "gpu-nv-2080",
+        "gpu-nv-2070s",
+        "gpu-nv-2070",
+        "gpu-nv-2060s",
+        "gpu-nv-2060",
+        "gpu-nv-2060-6g"
+      ],
+      "field": "model",
+      "find": "GTX 20",
+      "replace": "RTX 20",
+      "decidedAt": "2026-12-17",
+      "reason": "NVIDIA 20 系是 GeForce RTX，没有 GTX 2080 / 2070 / 2060。NVIDIA 中国站写法为 RTX 2060 SUPER；BuildCores OpenDB 有 123 条 RTX 2080 系记录、0 条 GTX 2080。",
+      "evidence": [
+        {
+          "url": "https://www.nvidia.cn/geforce/graphics-cards/40-series/",
+          "quote": "RTX 4060 Ti RTX 3060 Ti RTX 2060 SUPER GTX 1070",
+          "capturedAt": "2026-12-17"
+        },
+        {
+          "url": "https://www.techpowerup.com/gpu-specs/geforce-rtx-2080-ti.c3305",
+          "quote": "NVIDIA GeForce RTX 2080 Ti Specs | TechPowerUp GPU Database",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "replace",
+      "sourceIds": [
+        "gpu-nv-2080ti",
+        "gpu-nv-2080s",
+        "gpu-nv-2080",
+        "gpu-nv-2070s",
+        "gpu-nv-2070",
+        "gpu-nv-2060s",
+        "gpu-nv-2060",
+        "gpu-nv-2060-6g"
+      ],
+      "field": "name_cn",
+      "find": "GTX 20",
+      "replace": "RTX 20",
+      "decidedAt": "2026-12-17",
+      "reason": "同 model：20 系是 RTX。name_cn 是展示名，写错会直接显示给用户。",
+      "evidence": [
+        {
+          "url": "https://www.nvidia.cn/geforce/graphics-cards/40-series/",
+          "quote": "RTX 4060 Ti RTX 3060 Ti RTX 2060 SUPER GTX 1070",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "replace",
+      "sourceIds": [
+        "gpu-nv-2080ti",
+        "gpu-nv-2080s",
+        "gpu-nv-2080",
+        "gpu-nv-2070s",
+        "gpu-nv-2070",
+        "gpu-nv-2060s",
+        "gpu-nv-2060"
+      ],
+      "field": "series",
+      "find": "GTX 20",
+      "replace": "RTX 20",
+      "decidedAt": "2026-12-17",
+      "reason": "同 model：系列名应为 GeForce RTX 20。",
+      "evidence": [
+        {
+          "url": "https://www.nvidia.cn/geforce/graphics-cards/40-series/",
+          "quote": "RTX 4060 Ti RTX 3060 Ti RTX 2060 SUPER GTX 1070",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "amd-9800x3d",
+      "field": "ptp_max",
+      "from": 120,
+      "to": 162,
+      "decidedAt": "2026-12-17",
+      "reason": "数据集把 120W 档 Ryzen 的 PPT 直接写成了 TDP。TechPowerUp 记录 TDP 120W / PPT 162W，与 BuildCores 一致。",
+      "evidence": [
+        {
+          "url": "https://www.techpowerup.com/cpu-specs/ryzen-7-9800x3d.c3891",
+          "quote": "TDP: 120 W PPT: 162 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "amd-9900x",
+      "field": "ptp_max",
+      "from": 120,
+      "to": 162,
+      "decidedAt": "2026-12-17",
+      "reason": "同上：120W 档 Ryzen 的 PPT 被写成 TDP。TechPowerUp 记录 TDP 120W / PPT 162W，与 BuildCores 一致。",
+      "evidence": [
+        {
+          "url": "https://www.techpowerup.com/cpu-specs/ryzen-9-9900x.c3650",
+          "quote": "TDP: 120 W PPT: 162 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "amd-9850x3d",
+      "field": "ptp_max",
+      "from": 120,
+      "to": 162,
+      "decidedAt": "2026-12-17",
+      "reason": "同上。BuildCores（2026-01-29 核验）记录 PPT 162W，AMD 官网 Default TDP 120W；PPT 官方原文待补，暂按 BuildCores。",
+      "evidence": [
+        {
+          "url": "https://github.com/buildcores/buildcores-open-db/blob/4bbac3cd57a57cef3b017b24c2b664361cb886c8/open-db/CPU/e4a66aac-5c74-4833-958d-32719b9ad077.json",
+          "quote": "specifications.tdp: 120 / specifications.ppt: 162",
+          "capturedAt": "2026-12-17"
+        },
+        {
+          "url": "https://www.amd.com/en/products/processors/desktops/ryzen/9000-series/amd-ryzen-7-9850x3d.html",
+          "quote": "AMD Ryzen 7 9850X3D Desktop Processor — L3 Cache 96 MB Default TDP 120W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "amd-9900x3d",
+      "field": "ptp_max",
+      "from": 120,
+      "to": 230,
+      "decidedAt": "2026-12-17",
+      "reason": "同上。BuildCores 记录 PPT 230W（与 9950X3D 同档），AMD 官网 Default TDP 120W；PPT 官方原文待补，暂按 BuildCores。",
+      "evidence": [
+        {
+          "url": "https://github.com/buildcores/buildcores-open-db/blob/4bbac3cd57a57cef3b017b24c2b664361cb886c8/open-db/CPU/8fcefb4e-6fa9-4b70-8fa7-5679a9e15e9c.json",
+          "quote": "specifications.tdp: 120 / specifications.ppt: 230",
+          "capturedAt": "2026-12-17"
+        },
+        {
+          "url": "https://www.amd.com/en/products/processors/desktops/ryzen/9000-series/amd-ryzen-9-9900x3d.html",
+          "quote": "AMD Ryzen 9 9900X3D Gaming and Content Creation Processor — L3 Cache 128 MB Default TDP 120W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "amd-5600x",
+      "field": "tdp",
+      "from": 95,
+      "to": 65,
+      "decidedAt": "2026-12-17",
+      "reason": "AMD 官网：Default TDP 65W；数据集写成了 95W。",
+      "evidence": [
+        {
+          "url": "https://www.amd.com/en/products/processors/desktops/ryzen/5000-series/amd-ryzen-5-5600x.html",
+          "quote": "AMD Ryzen 5 5600X Desktop Processors — L2 Cache 3 MB L3 Cache 32 MB Default TDP 65W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "amd-5600x",
+      "field": "ptp_max",
+      "from": 142,
+      "to": null,
+      "decidedAt": "2026-12-17",
+      "reason": "数据集 142（105W 档的 PPT）与 BuildCores 88 不一致，AMD 官网不公布 PPT；无法裁决，按“错值比缺字段危险”留空。",
+      "evidence": [
+        {
+          "url": "https://www.amd.com/en/products/processors/desktops/ryzen/5000-series/amd-ryzen-5-5600x.html",
+          "quote": "Default TDP 65W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-235",
+      "field": "tdp",
+      "from": 125,
+      "to": 65,
+      "decidedAt": "2026-12-17",
+      "reason": "Intel 65W 档型号被写成了 125W。TechPowerUp：PL1 65W / PL2 121W，与 BuildCores 一致。",
+      "evidence": [
+        {
+          "url": "https://www.techpowerup.com/cpu-specs/core-ultra-5-235.c4018",
+          "quote": "TDP: 65 W PL1: 65 W PL2: 121 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-235",
+      "field": "ptp_max",
+      "from": 159,
+      "to": 121,
+      "decidedAt": "2026-12-17",
+      "reason": "同上：PL2 应为 121W（159W 是 125W K 系列的值）。",
+      "evidence": [
+        {
+          "url": "https://www.techpowerup.com/cpu-specs/core-ultra-5-235.c4018",
+          "quote": "PL1: 65 W PL2: 121 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-225f",
+      "field": "tdp",
+      "from": 125,
+      "to": 65,
+      "decidedAt": "2026-12-17",
+      "reason": "Intel ARK：Processor Base Power 65W。数据集写成了 125W。",
+      "evidence": [
+        {
+          "url": "https://www.intel.com/content/www/us/en/products/sku/241069/intel-core-ultra-5-processor-225f-20m-cache-up-to-4-90-ghz/specifications.html",
+          "quote": "Processor Base Power 65 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-225f",
+      "field": "ptp_max",
+      "from": 159,
+      "to": 121,
+      "decidedAt": "2026-12-17",
+      "reason": "Intel ARK：Maximum Turbo Power 121W。数据集的 159W 是 125W K 系列的值。",
+      "evidence": [
+        {
+          "url": "https://www.intel.com/content/www/us/en/products/sku/241069/intel-core-ultra-5-processor-225f-20m-cache-up-to-4-90-ghz/specifications.html",
+          "quote": "Maximum Turbo Power 121 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-225",
+      "field": "ptp_max",
+      "from": 159,
+      "to": 121,
+      "decidedAt": "2026-12-17",
+      "reason": "Intel ARK：Processor Base Power 65W / Maximum Turbo Power 121W。",
+      "evidence": [
+        {
+          "url": "https://www.intel.com/content/www/us/en/products/sku/241070/intel-core-ultra-5-processor-225-20m-cache-up-to-4-90-ghz/specifications.html",
+          "quote": "Processor Base Power 65 W Maximum Turbo Power 121 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-13100f",
+      "field": "ptp_max",
+      "from": 89,
+      "to": 110,
+      "decidedAt": "2026-12-17",
+      "reason": "Intel ARK：Processor Base Power 58W / Maximum Turbo Power 110W。",
+      "evidence": [
+        {
+          "url": "https://www.intel.com/content/www/us/en/products/sku/230576/intel-core-i313100f-processor-12m-cache-up-to-4-50-ghz/specifications.html",
+          "quote": "Processor Base Power 58 W Maximum Turbo Power 110 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-13100",
+      "field": "ptp_max",
+      "from": 89,
+      "to": 110,
+      "decidedAt": "2026-12-17",
+      "reason": "Intel ARK：Processor Base Power 60W / Maximum Turbo Power 110W。",
+      "evidence": [
+        {
+          "url": "https://www.intel.com/content/www/us/en/products/sku/230575/intel-core-i313100-processor-12m-cache-up-to-4-50-ghz/specifications.html",
+          "quote": "Processor Base Power 60 W Maximum Turbo Power 110 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-12700kf",
+      "field": "ptp_max",
+      "from": 241,
+      "to": 190,
+      "decidedAt": "2026-12-17",
+      "reason": "Intel ARK：Maximum Turbo Power 190W。数据集的 241W 是 12900K 的值。",
+      "evidence": [
+        {
+          "url": "https://www.intel.com/content/www/us/en/products/sku/134595/intel-core-i712700kf-processor-25m-cache-up-to-5-00-ghz/specifications.html",
+          "quote": "Processor Base Power 125 W Maximum Turbo Power 190 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-12700k",
+      "field": "ptp_max",
+      "from": 241,
+      "to": 190,
+      "decidedAt": "2026-12-17",
+      "reason": "Intel ARK：Maximum Turbo Power 190W。数据集的 241W 是 12900K 的值。",
+      "evidence": [
+        {
+          "url": "https://www.intel.com/content/www/us/en/products/sku/134594/intel-core-i712700k-processor-25m-cache-up-to-5-00-ghz/specifications.html",
+          "quote": "Processor Base Power 125 W Maximum Turbo Power 190 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-12600kf",
+      "field": "ptp_max",
+      "from": 181,
+      "to": 150,
+      "decidedAt": "2026-12-17",
+      "reason": "Intel ARK：Maximum Turbo Power 150W。",
+      "evidence": [
+        {
+          "url": "https://www.intel.com/content/www/us/en/products/sku/134590/intel-core-i512600kf-processor-20m-cache-up-to-4-90-ghz/specifications.html",
+          "quote": "Processor Base Power 125 W Maximum Turbo Power 150 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-12600k",
+      "field": "ptp_max",
+      "from": 181,
+      "to": 150,
+      "decidedAt": "2026-12-17",
+      "reason": "Intel ARK：Maximum Turbo Power 150W。",
+      "evidence": [
+        {
+          "url": "https://www.intel.com/content/www/us/en/products/sku/134589/intel-core-i512600k-processor-20m-cache-up-to-4-90-ghz/specifications.html",
+          "quote": "Processor Base Power 125 W Maximum Turbo Power 150 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "int-10400",
+      "field": "ptp_max",
+      "from": 148,
+      "to": null,
+      "decidedAt": "2026-12-17",
+      "reason": "数据集 148 与 BuildCores 134 不一致，Intel ARK 只列 TDP 65W、不列 Maximum Turbo Power；无法裁决，留空。",
+      "evidence": [
+        {
+          "url": "https://www.intel.com/content/www/us/en/products/sku/199271/intel-core-i510400-processor-12m-cache-up-to-4-30-ghz/specifications.html",
+          "quote": "TDP 65 W",
+          "capturedAt": "2026-12-17"
+        }
+      ]
+    }
+  ]
+}

@@ -14,7 +14,7 @@ import { reviseIntentWithRules } from "@/domain/design/revision";
 import { buildConversationContext } from "@/domain/design/conversation-context";
 import { INTENT_FIELD_LABELS, mergeRevisionIntent, type IntentField, type RevisionMergeResult } from "@/domain/design/revision-merge";
 import { diffProposals } from "@/domain/design/diff";
-import { generateDesignProposal, type CandidateQualityContext } from "@/domain/design/proposal";
+import type { CandidateQualityContext } from "@/domain/design/proposal";
 import { buildCategoryCandidates, type CandidateSummary } from "@/domain/catalog/ranking";
 import { computeEvidenceBackedFieldStatuses } from "@/application/catalog-review/service";
 import {
@@ -39,8 +39,22 @@ import {
 } from "@/infra/db/repositories/design-repository";
 import { createBuild, addBuildItem, checkBuild, getBuild } from "@/application/builds/service";
 import { decorateProposalItems } from "@/infra/catalog-import/display-names";
-import { createAgentAttempt, orchestrateDesignGeneration, type ModelSelection } from "@/application/agent/orchestrator";
+import {
+  createAgentAttempt,
+  orchestrateDesignGeneration,
+  type DesignGenerationOrchestration,
+  type ModelSelection,
+} from "@/application/agent/orchestrator";
 import { CATALOG_SELECTION_PROMPT_VERSION, REVISION_PROMPT_VERSION } from "./intent-llm";
+import {
+  narrateBudgetPlan,
+  narrateComposition,
+  narrateGoal,
+  narrateRevisionAccepted,
+  narrateValidation,
+  STEP_FAILURE_TEXT,
+} from "@/domain/design/narrative";
+import { BUILD_CATEGORY_LABELS } from "@/domain/build/category-labels";
 import type { AgentPhase, AgentRuntimeEvent } from "@/application/agent/runtime-types";
 import { publishRigEvent } from "@/infra/events/design-event-bus";
 import { appendAgentEventLogEntry, nextAgentEventSeq } from "@/infra/db/repositories/agent-event-log-repository";
@@ -213,67 +227,204 @@ function retrieveCandidateContext(
   return { catalogSize: entries.length, entries, priceByCanonicalId, pool, missingCategories, qualityByCanonicalId };
 }
 
-/** 生成或诚实追问：候选池为空（或生成器判定不足）时不硬凑方案 */
-function composeOrAsk(input: {
+/**
+ * 生成主路径（创建与修订共用）：意图 → 编排器（预算档位门 → 约束感知选件 → 冲突修复 → 核验）。
+ * 修订流程此前走一段内联的旧生成（规则回退时每类取排名第一、不修冲突），现在两条流程同一条路，
+ * 「预算压到 8000」这类调整才能得到与首次生成同样连贯的方案。
+ * 富事件经 rigPayloadsFromRuntimeEvent 逐条发出；原始报错只进服务器日志与审计字段。
+ */
+async function runAgentGeneration(input: {
   requestId: string;
   intent: StructuredIntent;
-  context: ReturnType<typeof retrieveCandidateContext>;
-  version?: number;
-  preferredIds?: Partial<Record<BuildItemCategory, string>>;
-  rationaleByCategory?: Partial<Record<BuildItemCategory, string>>;
-  run: AgentRun;
-  events: AgentEvent[];
-  /** 富事件发射器（agent-ui P1）：与旧 AgentEvent 逐条对应；失败路径自行 emit run_completed */
-  emitRig?: (payload: RigEvent) => void;
-}): DesignResult["proposal"] {
-  const context = input.context;
-  const emitRig = input.emitRig;
-  input.events.push(
+  runId: string;
+  /** 用户语句里的型号短语来源（原始目标 / 修订指令 / 已有部件）：激活召回的 exact/alias 桶 */
+  modelQueries: string[];
+  llmConfig: LlmConfig | null;
+  emit: (payload: RigEvent) => void;
+}): Promise<DesignGenerationOrchestration> {
+  const { requestId, intent, runId, llmConfig, emit } = input;
+  // Phase 5：生成流程接入 Agent Runtime（可审计状态机 + 守卫回退 + Claim Ledger）；
+  // 本 service 是兼容 adapter——UX 文案与 DesignResult 结构保持不变。
+  const attempt = createAgentAttempt({
+    model: llmConfig?.model ?? "rule-engine",
+    promptVersion: CATALOG_SELECTION_PROMPT_VERSION,
+    // 思考模型的选件调用实测可到 60s+：截止预算 env 化（默认 20s 保持无 LLM 场景不变）
+    deadlineMs: Number(process.env.RIGMATE_LLM_ATTEMPT_DEADLINE_MS) > 0
+      ? Number(process.env.RIGMATE_LLM_ATTEMPT_DEADLINE_MS)
+      : 20_000,
+  });
+  // 富事件侧的相位游标：区分主链推进与同相位过程事件（见 rigPayloadsFromRuntimeEvent）
+  let rigLastPhase: AgentPhase | null = null;
+  return orchestrateDesignGeneration({
+    requestId,
+    intent,
+    attempt,
+    modelQueries: input.modelQueries,
+    categories: CANDIDATE_CATEGORIES,
+    onEvent: (runtimeEvent) => {
+      for (const payload of rigPayloadsFromRuntimeEvent(runtimeEvent, runId, rigLastPhase)) {
+        emit(payload);
+      }
+      if (runtimeEvent.phase !== "anomaly") rigLastPhase = runtimeEvent.phase;
+    },
+    retrieve: () => {
+      const context = retrieveCandidateContext(intent, input.modelQueries);
+      return {
+        catalogSize: context.catalogSize,
+        entries: context.entries,
+        priceByCanonicalId: context.priceByCanonicalId,
+        qualityByCanonicalId: context.qualityByCanonicalId,
+      };
+    },
+    tryModelSelection: llmConfig
+      ? async (pool) => {
+          // 策略阶梯（对齐 ZCode"分类失败 + 预算内重试 + 结构事实保留"的成熟语义）：
+          // ① 全量池 + 关思考（M6 A/B：思考在选件上无稳定增益且 33% 超时）→
+          // ② 失败 → 压缩池（每类前 4，只减量不改字段，事实存活）→ ③ 仍失败 → null，
+          // 由同一 CandidateSet 的规则排序兜底。
+          const attemptSelection = async (candidates: readonly CandidateSummary[], stage: string): Promise<{
+            ok: boolean;
+            value?: ModelSelection;
+          }> => {
+            const selectionStartedAt = now();
+            const retryNote = stage === "compressed" ? "（缩小候选范围重试）" : "";
+            emit({
+              type: "tool_call", runId, tool: "select_catalog_candidates", state: "running",
+              detail: `正在从通过资料核验的候选里挑选配件${retryNote}。`, resultIds: [], startedAt: selectionStartedAt, finishedAt: null,
+            });
+            const selection = await withLlmDeadline(
+              selectCatalogCandidatesWithLlm({
+                intent,
+                candidates,
+                config: llmConfig,
+                // M6 A/B 评测（evals:live 开关对照）：关思考 6/6 过守卫（开思考 4/6、两例 70s 超时）、
+                // 延迟约一半、组合质量反而更优（模型更优 2 vs 0）——选件通道思考无稳定增益，全阶梯关闭
+                thinking: "disabled",
+                maxTokens: 3000,
+              }),
+              LLM_FAIL("选件看门狗超时，已回退本地规则排序。"),
+              llmConfig,
+            );
+            if (!selection.ok) {
+              // 原始原因只进服务器日志：时间线上是统一说法（STEP_FAILURE_TEXT）
+              console.warn("[design] AI 选件未成功：", selection.reason);
+              emit({
+                type: "tool_call", runId, tool: "select_catalog_candidates", state: "error",
+                detail: STEP_FAILURE_TEXT.selection, resultIds: [], startedAt: selectionStartedAt, finishedAt: now(),
+              });
+              return { ok: false };
+            }
+            const selectedCount = Object.keys(selection.data.selectedIds).length;
+            emit({
+              type: "tool_call", runId, tool: "select_catalog_candidates", state: "done",
+              detail: `AI 在 ${selectedCount} 类配件里提出了选择${retryNote}，兼容性仍由规则核验。`,
+              resultIds: Object.values(selection.data.selectedIds),
+              startedAt: selectionStartedAt, finishedAt: now(),
+            });
+            return {
+              ok: true,
+              value: {
+                selectedIds: selection.data.selectedIds,
+                rationaleByCategory: selection.data.rationaleByCategory,
+              },
+            };
+          };
+          const full = await attemptSelection(pool, "full");
+          if (full.ok && full.value) return full.value;
+          const compressedPool = compressCandidatePoolForRetry(pool, 4);
+          if (compressedPool.length === pool.length) return null;
+          const compressed = await attemptSelection(compressedPool, "compressed");
+          return compressed.ok && compressed.value ? compressed.value : null;
+        }
+      : undefined,
+    tryModelSwap: llmConfig
+      ? async (swapInput) => {
+          const swapStartedAt = now();
+          // 换件是小型决策：M6 A/B 评测（evals:swap）——思考开 96s 超时失败、关思考 4.2s
+          // 给出正确提案（冲突 1→0 消除），全阶关思考；失败或模型诚实认为无更优（ok+null）
+          // → 该类别保留原件，规则安全网不受影响
+          const proposal = await withLlmDeadline(
+            proposeSwapWithLlm({ ...swapInput, config: llmConfig, thinking: "disabled", maxTokens: 1200 }),
+            LLM_FAIL("换件看门狗超时，保留原组合。"),
+            llmConfig,
+          );
+          // data = null 是模型的诚实结论（池内没有更优候选），不是错误
+          if (!proposal.ok || !proposal.data) {
+            if (!proposal.ok) console.warn("[design] AI 换件未成功：", proposal.reason);
+            emit({
+              type: "tool_call", runId, tool: "propose_swap",
+              state: proposal.ok ? "done" : "error",
+              detail: proposal.ok ? "AI 认为没有更合适的替换。" : STEP_FAILURE_TEXT.swap,
+              resultIds: [], startedAt: swapStartedAt, finishedAt: now(),
+            });
+            return null;
+          }
+          const swap = proposal.data;
+          const replacementName =
+            swapInput.candidates.find((candidate) => candidate.canonicalId === swap.catalogId)?.name ?? swap.catalogId;
+          emit({
+            type: "tool_call", runId, tool: "propose_swap", state: "done",
+            detail: `建议把${BUILD_CATEGORY_LABELS[swap.category]}换成「${replacementName}」：${swap.reason}`,
+            resultIds: [swap.catalogId], startedAt: swapStartedAt, finishedAt: now(),
+          });
+          return swap;
+        }
+      : undefined,
+  });
+}
+
+/**
+ * 旧 AgentEvent（工作台活动流）在编排结束后的收口记录：创建与修订共用。
+ * 文案保留工作台既有口径（「质量门」是工作台核验台的既有用词）。
+ */
+function recordGenerationOutcome(
+  events: AgentEvent[],
+  runId: string,
+  outcome: DesignGenerationOrchestration,
+  modelConfigured: boolean,
+): void {
+  events.push(
     event(
-      input.run.id,
+      runId,
       "retrieving",
       "completed",
-      `本地目录就绪（${context.catalogSize.toLocaleString("zh-CN")} 条）；质量门（verified/supported）后有效候选 ${context.pool.length} 条${
-        context.missingCategories.length > 0 ? `，缺类别：${context.missingCategories.join("、")}` : ""
+      `本地目录就绪（${outcome.catalogSize.toLocaleString("zh-CN")} 条）；质量门（verified/supported）后有效候选 ${outcome.poolSize} 条${
+        outcome.missingCategories.length > 0 ? `，缺类别：${outcome.missingCategories.join("、")}` : ""
       }。`,
     ),
   );
-  emitRig?.({
-    type: "phase", runId: input.run.id, phase: "retrieved",
-    message: `本地目录就绪（${context.catalogSize.toLocaleString("zh-CN")} 条）；质量门后有效候选 ${context.pool.length} 条。`,
-  });
-  if (context.pool.length === 0) {
-    const emptyMessage = "目录中暂时没有通过质量门的候选（verified/supported），不能凑出可信方案。可以先放宽预算、换个说法重试，或进入高级 DIY 手动选件；也可以在目录审核流程中补充证据后再来。";
-    input.events.push(event(input.run.id, "question", "waiting", emptyMessage));
-    emitRig?.({ type: "question", runId: input.run.id, message: emptyMessage });
-    emitRig?.({ type: "run_completed", runId: input.run.id, status: "empty_pool" });
-    return null;
+  if (outcome.usedModelPath) {
+    events.push(event(runId, "composing", "completed", "AI 在通过质量门的候选里提出了选择，其余类别与兼容性由规则补齐和核验。"));
+  } else if (modelConfigured) {
+    events.push(event(runId, "composing", "waiting", "AI 选件不可用，已回退到本地规则式候选。"));
   }
-  input.events.push(event(input.run.id, "composing", "started", "正在组合一套兼顾用途、预算和外观的方案。"));
-  emitRig?.({ type: "phase", runId: input.run.id, phase: "composed", message: "正在组合一套兼顾用途、预算和外观的方案。" });
-  const generated = generateDesignProposal({
-    requestId: input.requestId,
-    intent: input.intent,
-    candidates: context.pool,
-    qualityContextByCanonicalId: context.qualityByCanonicalId,
-    version: input.version,
-    preferredIds: input.preferredIds,
-    rationaleByCategory: input.rationaleByCategory,
+}
+
+/** 方案落库前的收口：助手把搭配结果与核验结论说清楚（模型零参与的模板叙述） */
+function narrateResult(
+  emit: (payload: RigEvent) => void,
+  runId: string,
+  proposal: DesignProposal,
+  outcome: DesignGenerationOrchestration,
+  modelConfigured: boolean,
+): void {
+  emit({
+    runId,
+    type: "message",
+    text: narrateComposition({ proposal, modelConfigured, usedModelPath: outcome.usedModelPath }),
   });
-  if (generated.status === "insufficient") {
-    const insufficientMessage = `以下类别没有通过质量门的目录候选：${generated.missingCategories.join("、")}。方案不会用资料不足的型号凑数；可补充证据后重试，或进入高级 DIY 自行补齐该类别。`;
-    input.events.push(event(input.run.id, "question", "waiting", insufficientMessage));
-    emitRig?.({ type: "question", runId: input.run.id, message: insufficientMessage });
-    emitRig?.({ type: "run_completed", runId: input.run.id, status: "insufficient" });
-    return null;
+  emit({ runId, type: "message", text: narrateValidation(proposal, outcome.repairs) });
+}
+
+/** Runtime 判定不可回答（池空 / 候选不足 / grounding 阻断）：如实转为追问，绝不硬凑 */
+function unanswerableQuestion(outcome: DesignGenerationOrchestration): string {
+  if (outcome.status === "empty_pool") {
+    return "目录中暂时没有通过质量门的候选（verified/supported），不能凑出可信方案。可以先放宽预算、换个说法重试，或进入高级 DIY 手动选件；也可以在目录审核流程中补充证据后再来。";
   }
-  input.events.push(event(input.run.id, "composing", "completed", `已生成 ${generated.proposal.items.length} 个核心配件候选。`));
-  input.events.push(event(input.run.id, "validating", "started", "正在自动检查主要硬件之间的兼容关系。"));
-  input.events.push(event(input.run.id, "validating", "completed", generated.proposal.compatibility.message));
-  input.events.push(event(input.run.id, "validating", "completed", "候选、价格与兼容事实由本地目录、价格证据和规则引擎核验，模型不参与事实判断。"));
-  input.events.push(event(input.run.id, "completed", "completed", "方案已准备好，可以接受、调整或进入高级 DIY。"));
-  emitRig?.({ type: "phase", runId: input.run.id, phase: "validated", message: generated.proposal.compatibility.message });
-  return decorateProposal(generated.proposal);
+  if (outcome.status === "insufficient") {
+    return `以下类别没有通过质量门的目录候选：${outcome.missingCategories.join("、")}。方案不会用资料不足的型号凑数；可补充证据后重试，或进入高级 DIY 自行补齐该类别。`;
+  }
+  return "方案存在无法回溯来源的主张，已被验证器阻止。请稍后重试或调整目标。";
 }
 
 /**
@@ -326,7 +477,7 @@ async function requestExperienceAdvice(input: {
   const startedAt = now();
   input.emit({
     type: "tool_call", runId: input.runId, tool: "generate_advice", state: "running",
-    detail: "大模型整理经验建议与库外线索（不参与正式方案）。", resultIds: [], startedAt, finishedAt: null,
+    detail: "正在整理经验建议（不参与正式方案）。", resultIds: [], startedAt, finishedAt: null,
   });
   const result = await generateExperienceAdvice({
     intent: input.intent,
@@ -341,17 +492,19 @@ async function requestExperienceAdvice(input: {
     maxTokens: 1000,
   });
   if (!result.ok) {
+    // 原始原因只进服务器日志：时间线上是统一说法（STEP_FAILURE_TEXT）
+    console.warn("[design] 经验建议未生成：", result.reason);
     input.emit({
       type: "tool_call", runId: input.runId, tool: "generate_advice", state: "error",
-      detail: `经验建议不可用（${result.reason}），正式方案不受影响。`, resultIds: [], startedAt, finishedAt: now(),
+      detail: STEP_FAILURE_TEXT.advice, resultIds: [], startedAt, finishedAt: now(),
     });
     return [];
   }
   input.emit({
     type: "tool_call", runId: input.runId, tool: "generate_advice", state: "done",
     detail: result.data.length > 0
-      ? `已整理 ${result.data.length} 条建议；待验证产品不进入正式方案。`
-      : "模型认为当前没有值得补充的建议。",
+      ? `已整理 ${result.data.length} 条经验建议；提到的库外产品需要你自行核实。`
+      : "这次没有需要补充的经验建议。",
     resultIds: [], startedAt, finishedAt: now(),
   });
   return result.data;
@@ -371,7 +524,7 @@ async function requestAndPushReferencePrices(input: {
   const startedAt = now();
   input.emit({
     type: "tool_call", runId: input.runId, tool: "generate_reference_prices", state: "running",
-    detail: "大模型估算参考价（标注估算，不替代真实报价）。", resultIds: [], startedAt, finishedAt: null,
+    detail: "正在估算参考价（估算值，不替代真实报价）。", resultIds: [], startedAt, finishedAt: null,
   });
   const result = await generateReferencePrices({
     items: input.proposal.items.map((item) => ({ category: item.category, label: item.label })),
@@ -380,10 +533,11 @@ async function requestAndPushReferencePrices(input: {
     maxTokens: 800,
   });
   if (!result.ok || result.data.length === 0) {
+    if (!result.ok) console.warn("[design] 参考价未估算出来：", result.reason);
     input.emit({
       type: "tool_call", runId: input.runId, tool: "generate_reference_prices",
       state: result.ok ? "done" : "error",
-      detail: result.ok ? "模型认为没有可估算的类别。" : `参考价估算不可用（${result.reason}），不影响方案。`,
+      detail: result.ok ? "这次没有估算出参考价。" : STEP_FAILURE_TEXT.reference_price,
       resultIds: [], startedAt, finishedAt: now(),
     });
     return;
@@ -486,7 +640,7 @@ export async function createDesignRequest(
     const intentStartedAt = now();
     emit(runId, {
       type: "tool_call", runId, tool: "parse_intent", state: "running",
-      detail: "大模型解析预算、用途与偏好。", resultIds: [], startedAt: intentStartedAt, finishedAt: null,
+      detail: "正在理解预算、用途与偏好。", resultIds: [], startedAt: intentStartedAt, finishedAt: null,
     });
     const llmResult = await withLlmDeadline(
       parseIntentWithLlm({
@@ -503,14 +657,16 @@ export async function createDesignRequest(
     if (llmResult.ok) llmFollowup = llmResult.followupQuestion;
     if (llmResult.ok) {
       intent = llmResult.data;
-      intentNote = `大模型（${llmConfig.model}）已解析预算、用途与偏好。`;
+      intentNote = "已理解预算、用途与偏好。";
       emit(runId, {
         type: "tool_call", runId, tool: "parse_intent", state: "done",
         detail: intentNote, resultIds: [], startedAt: intentStartedAt, finishedAt: now(),
       });
       updateDesignRequestIntent(requestId, intent, intentNeedsInput(intent) ? "needs_input" : "generating");
     } else {
-      intentNote = `大模型不可用（${llmResult.reason}），已用本地规则理解目标。`;
+      // 原始原因只进服务器日志：时间线上是统一说法（STEP_FAILURE_TEXT）
+      console.warn("[design] AI 理解目标未成功：", llmResult.reason);
+      intentNote = STEP_FAILURE_TEXT.intent;
       emit(runId, {
         type: "tool_call", runId, tool: "parse_intent", state: "error",
         detail: intentNote, resultIds: [], startedAt: intentStartedAt, finishedAt: now(),
@@ -532,155 +688,26 @@ export async function createDesignRequest(
     saveAgentRun(run);
     return { request: finalRequest, proposal: null, run, changes: [], versions: [] };
   }
+  // 助手发言：先复述目标与预算打法，再开始搭配（内容全部来自意图与档位表，不猜价格）
+  emit(runId, { type: "message", runId, text: narrateGoal(intent) });
+  const budgetPlan = narrateBudgetPlan(intent);
+  if (budgetPlan) emit(runId, { type: "message", runId, text: budgetPlan });
   events.push(event(run.id, "retrieving", "started", "正在检索目录和已核验规格。"));
-  // Phase 5：生成流程接入 Agent Runtime（可审计状态机 + 守卫回退 + Claim Ledger）；
-  // 本 service 是兼容 adapter——UX 文案与 DesignResult 结构保持不变。
-  const attempt = createAgentAttempt({
-    model: llmConfig?.model ?? "rule-engine",
-    promptVersion: CATALOG_SELECTION_PROMPT_VERSION,
-    // 思考模型的选件调用实测可到 60s+：截止预算 env 化（默认 20s 保持无 LLM 场景不变）
-    deadlineMs: Number(process.env.RIGMATE_LLM_ATTEMPT_DEADLINE_MS) > 0
-      ? Number(process.env.RIGMATE_LLM_ATTEMPT_DEADLINE_MS)
-      : 20_000,
-  });
-  let modelNote: string | null = null;
-  // 富事件侧的相位游标：区分主链推进与同相位过程事件（见 rigPayloadsFromRuntimeEvent）
-  let rigLastPhase: AgentPhase | null = null;
-  const outcome = await orchestrateDesignGeneration({
+  const outcome = await runAgentGeneration({
     requestId,
     intent,
-    attempt,
+    runId,
     // M2 分桶召回：原始目标里的型号短语激活 exact/alias 桶
     modelQueries: [data.rawInput],
-    categories: CANDIDATE_CATEGORIES,
-    onEvent: (runtimeEvent) => {
-      for (const payload of rigPayloadsFromRuntimeEvent(runtimeEvent, runId, rigLastPhase)) {
-        emit(runId, payload);
-      }
-      if (runtimeEvent.phase !== "anomaly") rigLastPhase = runtimeEvent.phase;
-    },
-    retrieve: () => {
-      const context = retrieveCandidateContext(intent);
-      return {
-        catalogSize: context.catalogSize,
-        entries: context.entries,
-        priceByCanonicalId: context.priceByCanonicalId,
-        qualityByCanonicalId: context.qualityByCanonicalId,
-      };
-    },
-    tryModelSelection: llmConfig
-      ? async (pool) => {
-          // 策略阶梯（对齐 ZCode"分类失败 + 预算内重试 + 结构事实保留"的成熟语义）：
-          // ① 全量池 + 关思考（M6 A/B：思考在选件上无稳定增益且 33% 超时）→
-          // ② 失败 → 压缩池（每类前 4，只减量不改字段，事实存活）→ ③ 仍失败 → null，
-          // 由同一 CandidateSet 的规则排序兜底。
-          const attemptSelection = async (candidates: readonly CandidateSummary[], stage: string): Promise<{
-            ok: boolean;
-            value?: ModelSelection;
-          }> => {
-            const selectionStartedAt = now();
-            const compressedNote = stage === "compressed" ? "（压缩池 · 关思考）" : "";
-            emit(runId, {
-              type: "tool_call", runId, tool: "select_catalog_candidates", state: "running",
-              detail: `大模型在质量达标候选中挑选${compressedNote}。`, resultIds: [], startedAt: selectionStartedAt, finishedAt: null,
-            });
-            const selection = await withLlmDeadline(
-              selectCatalogCandidatesWithLlm({
-                intent,
-                candidates,
-                config: llmConfig,
-                // M6 A/B 评测（evals:live 开关对照）：关思考 6/6 过守卫（开思考 4/6、两例 70s 超时）、
-                // 延迟约一半、组合质量反而更优（模型更优 2 vs 0）——选件通道思考无稳定增益，全阶梯关闭
-                thinking: "disabled",
-                maxTokens: 3000,
-              }),
-              LLM_FAIL("选件看门狗超时，已回退本地规则排序。"),
-              llmConfig,
-            );
-            if (!selection.ok) {
-              emit(runId, {
-                type: "tool_call", runId, tool: "select_catalog_candidates", state: "error",
-                detail: `${selection.reason}${compressedNote}`, resultIds: [], startedAt: selectionStartedAt, finishedAt: now(),
-              });
-              return { ok: false };
-            }
-            modelNote = `大模型只在 ${Object.keys(selection.data.selectedIds).length} 个质量达标候选类别中提出选择，规格和兼容性仍由系统核验。${compressedNote}`;
-            emit(runId, {
-              type: "tool_call", runId, tool: "select_catalog_candidates", state: "done",
-              detail: modelNote, resultIds: Object.values(selection.data.selectedIds),
-              startedAt: selectionStartedAt, finishedAt: now(),
-            });
-            return {
-              ok: true,
-              value: {
-                selectedIds: selection.data.selectedIds,
-                rationaleByCategory: selection.data.rationaleByCategory,
-              },
-            };
-          };
-          const full = await attemptSelection(pool, "full");
-          if (full.ok && full.value) return full.value;
-          const compressedPool = compressCandidatePoolForRetry(pool, 4);
-          if (compressedPool.length === pool.length) return null;
-          const compressed = await attemptSelection(compressedPool, "compressed");
-          return compressed.ok && compressed.value ? compressed.value : null;
-        }
-      : undefined,
-    tryModelSwap: llmConfig
-      ? async (swapInput) => {
-          const swapStartedAt = now();
-          // 换件是小型决策：M6 A/B 评测（evals:swap）——思考开 96s 超时失败、关思考 4.2s
-          // 给出正确提案（冲突 1→0 消除），全阶关思考；失败或模型诚实认为无更优（ok+null）
-          // → 该类别保留原件，规则安全网不受影响
-          const proposal = await withLlmDeadline(
-            proposeSwapWithLlm({ ...swapInput, config: llmConfig, thinking: "disabled", maxTokens: 1200 }),
-            LLM_FAIL("换件看门狗超时，保留原组合。"),
-            llmConfig,
-          );
-          // data = null 是模型的诚实结论（池内没有更优候选），不是错误
-          if (!proposal.ok || !proposal.data) {
-            emit(runId, {
-              type: "tool_call", runId, tool: "propose_swap",
-              state: proposal.ok ? "done" : "error",
-              detail: proposal.ok ? "模型认为池内没有更优候选。" : proposal.reason,
-              resultIds: [], startedAt: swapStartedAt, finishedAt: now(),
-            });
-            return null;
-          }
-          emit(runId, {
-            type: "tool_call", runId, tool: "propose_swap", state: "done",
-            detail: `${proposal.data.category} → ${proposal.data.catalogId}：${proposal.data.reason}`,
-            resultIds: [proposal.data.catalogId], startedAt: swapStartedAt, finishedAt: now(),
-          });
-          return proposal.data;
-        }
-      : undefined,
+    llmConfig,
+    emit: (payload) => emit(runId, payload),
   });
-  events.push(
-    event(
-      run.id,
-      "retrieving",
-      "completed",
-      `本地目录就绪（${outcome.catalogSize.toLocaleString("zh-CN")} 条）；质量门（verified/supported）后有效候选 ${outcome.poolSize} 条${
-        outcome.missingCategories.length > 0 ? `，缺类别：${outcome.missingCategories.join("、")}` : ""
-      }。`,
-    ),
-  );
-  if (modelNote) {
-    events.push(event(run.id, "composing", "completed", modelNote));
-  } else if (llmConfig) {
-    events.push(event(run.id, "composing", "waiting", `大模型选件不可用（${outcome.fallbackReason ?? "无可用输出"}），已回退到本地规则式候选。`));
-  }
+  recordGenerationOutcome(events, run.id, outcome, Boolean(llmConfig));
 
   const proposal = outcome.proposal;
   if (!proposal) {
     // Runtime 判定不可回答（池空 / 候选不足 / grounding 阻断）：如实转为追问，绝不硬凑
-    const questionMessage =
-      outcome.status === "empty_pool"
-        ? "目录中暂时没有通过质量门的候选（verified/supported），不能凑出可信方案。可以先放宽预算、换个说法重试，或进入高级 DIY 手动选件；也可以在目录审核流程中补充证据后再来。"
-        : outcome.status === "insufficient"
-          ? `以下类别没有通过质量门的目录候选：${outcome.missingCategories.join("、")}。方案不会用资料不足的型号凑数；可补充证据后重试，或进入高级 DIY 自行补齐该类别。`
-          : "方案存在无法回溯来源的主张，已被验证器阻止。请稍后重试或调整目标。";
+    const questionMessage = unanswerableQuestion(outcome);
     events.push(event(run.id, "question", "waiting", questionMessage));
     emit(runId, { type: "question", runId, message: questionMessage });
     emit(runId, { type: "run_completed", runId, status: outcome.status });
@@ -696,8 +723,10 @@ export async function createDesignRequest(
   events.push(event(run.id, "validating", "completed", "候选、价格与兼容事实由本地目录、价格证据和规则引擎核验，模型不参与事实判断。"));
   // 混合建议层（蓝图 §5.4 非阻塞）：方案先落库返回，建议后台跑完经 advice 事件推送。
   // 建议绝不阻塞正式方案——创建响应不再等 advice 调用（约省 11s）。
-  const finalProposal: DesignProposal = { ...proposal, experienceAdvice: [] };
+  const finalProposal: DesignProposal = decorateProposal({ ...proposal, experienceAdvice: [] });
   events.push(event(run.id, "completed", "completed", "方案已准备好，可以接受、调整或进入高级 DIY。"));
+  // 助手把结果说清楚：搭配了什么、价格有没有依据、核验结论如何（在方案卡出现之前）
+  narrateResult((payload) => emit(runId, payload), runId, finalProposal, outcome, Boolean(llmConfig));
 
   saveDesignProposal(finalProposal);
   emit(runId, { type: "proposal", runId, proposalId: finalProposal.id, version: finalProposal.version, title: finalProposal.title });
@@ -803,6 +832,8 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
   let updatedIntent: StructuredIntent | null = null;
   let note = "";
   let fallbackReason = "";
+  // 用户语言的变化清单（如「预算调整为 4,000 元」）：助手复述给用户听
+  let revisionChanges: string[] = [];
   // M3 快速路由：确定性分类器先决定走法——规则能处理不调模型，问句不重新生成
   const revisionRoute = latest ? classifyRevision(instruction) : "llm";
   if (latest && revisionRoute === "question") {
@@ -834,6 +865,7 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
     if (rules.ok) {
       updatedIntent = rules.intent;
       note = `已理解补充：${rules.changes.join("；")}。`;
+      revisionChanges = rules.changes;
     } else {
       const merged = parseDesignIntent({
         rawInput: `${request.rawInput}；${instruction}`,
@@ -862,7 +894,7 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
     const reviseStartedAt = now();
     emitRig({
       type: "tool_call", runId, tool: "revise_intent", state: "running",
-      detail: "大模型理解调整要求。", resultIds: [], startedAt: reviseStartedAt, finishedAt: null,
+      detail: "正在理解调整要求。", resultIds: [], startedAt: reviseStartedAt, finishedAt: null,
     });
     const llmResult = await withLlmDeadline(
       reviseIntentWithLlm({
@@ -885,20 +917,23 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
       // M1 合并守卫：模型只被允许改动用户明确触及的字段，漂移字段还原 before 值
       const merge = mergeRevisionIntent({ before: request.intent, instruction, modelIntent: llmResult.data });
       updatedIntent = merge.intent;
-      note = `大模型（${llmConfig.model}）已理解调整要求。`;
+      note = "已理解调整要求。";
       if (merge.rejectedFields.length > 0) {
         note += `已忽略对未提及字段（${fieldLabels(merge.rejectedFields)}）的改动。`;
       }
+      revisionChanges = merge.changedFields.length > 0 ? [`调整了${fieldLabels(merge.changedFields)}`] : [];
       emitRig({
         type: "tool_call", runId, tool: "revise_intent", state: "done",
-        detail: note, resultIds: [], startedAt: reviseStartedAt, finishedAt: now(),
+        detail: "已理解调整要求。", resultIds: [], startedAt: reviseStartedAt, finishedAt: now(),
       });
       emitRevisionMerged(emitRig, runId, instruction, request.intent, llmResult.data, merge);
     } else {
       fallbackReason = llmResult.reason;
+      // 原始原因只进服务器日志：时间线上是统一说法（STEP_FAILURE_TEXT）
+      console.warn("[design] AI 理解修改未成功：", fallbackReason);
       emitRig({
         type: "tool_call", runId, tool: "revise_intent", state: "error",
-        detail: `大模型不可用（${fallbackReason}）。`, resultIds: [], startedAt: reviseStartedAt, finishedAt: now(),
+        detail: STEP_FAILURE_TEXT.revision, resultIds: [], startedAt: reviseStartedAt, finishedAt: now(),
       });
     }
   }
@@ -908,8 +943,9 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
       // 规则路径同样过合并守卫：审计口径统一（规则只改触达字段，通常无 rejected）
       const merge = mergeRevisionIntent({ before: request.intent, instruction, modelIntent: rules.intent });
       updatedIntent = merge.intent;
+      revisionChanges = rules.changes;
       note = note
-        ? `大模型不可用（${fallbackReason}），本地规则已理解调整：${rules.changes.join("；")}。`
+        ? `AI 理解修改这次没有成功，本地规则已理解调整：${rules.changes.join("；")}。`
         : `已理解调整：${rules.changes.join("；")}。`;
       emitRevisionMerged(emitRig, runId, instruction, request.intent, rules.intent, merge);
     }
@@ -917,7 +953,7 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
 
   if (!updatedIntent) {
     const capability = llmConfig
-      ? `（大模型不可用：${fallbackReason}；本地规则只能处理预算和已有硬件类调整）`
+      ? "（AI 这次没理解这条调整；本地规则只能处理预算和已有硬件类调整）"
       : "（未配置大模型，本地规则只能处理预算和已有硬件类调整）";
     const misunderstoodMessage = `我没能理解这条调整："${instruction}"。${capability}你可以换个说法，或直接进入高级 DIY 修改。`;
     events.push(event(run.id, "understanding", "started", "正在理解你的调整要求。"));
@@ -935,64 +971,46 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
   events.push(event(run.id, "understanding", "completed", note));
   events.push(event(run.id, "retrieving", "started", "正在检索目录和已核验规格。"));
   emitRig({ type: "phase", runId, phase: "understanding", message: note });
+  // 助手先复述这次调整；预算或用途变了才重申预算打法
+  emitRig({ type: "message", runId, text: narrateRevisionAccepted(revisionChanges) });
+  const budgetOrUseChanged =
+    updatedIntent.budgetCents !== request.intent.budgetCents ||
+    updatedIntent.useCases.join("|") !== request.intent.useCases.join("|");
+  const revisionBudgetPlan = budgetOrUseChanged ? narrateBudgetPlan(updatedIntent) : null;
+  if (revisionBudgetPlan) emitRig({ type: "message", runId, text: revisionBudgetPlan });
   // M2 分桶召回：修订指令与已有部件里的型号短语激活 exact/alias 桶
-  const context = retrieveCandidateContext(updatedIntent, [instruction, ...updatedIntent.existingParts]);
   const version = nextProposalVersion(requestId);
-  let preferredIds;
-  let rationaleByCategory;
-  if (llmConfig) {
-    const selectionStartedAt = now();
-    emitRig({
-      type: "tool_call", runId, tool: "select_catalog_candidates", state: "running",
-      detail: `大模型在质量达标候选中调整第 ${version} 版。`, resultIds: [], startedAt: selectionStartedAt, finishedAt: null,
-    });
-    // M6 漏改路径（Alpha 实测挂死点）：修订/补充流程的选件此前仍开思考，现对齐创建流程关思考 + 看门狗
-    const selection = await withLlmDeadline(
-      selectCatalogCandidatesWithLlm({ intent: updatedIntent, candidates: context.pool, config: llmConfig, thinking: "disabled", maxTokens: 3000 }),
-      LLM_FAIL("选件看门狗超时，已回退本地规则排序。"),
-      llmConfig,
-    );
-    if (selection.ok) {
-      preferredIds = selection.data.selectedIds;
-      rationaleByCategory = selection.data.rationaleByCategory;
-      events.push(event(run.id, "composing", "completed", `大模型只在质量达标候选中调整第 ${version} 版，系统会重新检查全部兼容关系。`));
-      emitRig({
-        type: "tool_call", runId, tool: "select_catalog_candidates", state: "done",
-        detail: `大模型只在质量达标候选中调整第 ${version} 版。`,
-        resultIds: Object.values(selection.data.selectedIds), startedAt: selectionStartedAt, finishedAt: now(),
-      });
-    } else {
-      events.push(event(run.id, "composing", "waiting", `大模型选件不可用（${selection.reason}），已回退到本地规则式候选。`));
-      emitRig({
-        type: "tool_call", runId, tool: "select_catalog_candidates", state: "error",
-        detail: `大模型选件不可用（${selection.reason}）。`, resultIds: [], startedAt: selectionStartedAt, finishedAt: now(),
-      });
-    }
-  }
-  const proposal = composeOrAsk({
+  const outcome = await runAgentGeneration({
     requestId,
     intent: updatedIntent,
-    context,
-    version,
-    preferredIds,
-    rationaleByCategory,
-    run,
-    events,
-    emitRig: (payload) => emitRig(payload),
+    runId,
+    modelQueries: [instruction, ...updatedIntent.existingParts],
+    llmConfig,
+    emit: emitRig,
   });
-  if (!proposal) {
+  recordGenerationOutcome(events, run.id, outcome, Boolean(llmConfig));
+  if (!outcome.proposal) {
+    // 修订后候选不足 / 池空 / 核验阻断：保留原方案并如实告知（旧版本仍是有效的审阅对象）
+    const questionMessage = unanswerableQuestion(outcome);
+    events.push(event(run.id, "question", "waiting", questionMessage));
+    emitRig({ type: "question", runId, message: questionMessage });
+    emitRig({ type: "run_completed", runId, status: outcome.status });
     run.status = "completed";
     run.completedAt = now();
     saveAgentRun(run);
-    // 修订后候选不足：保留原方案并如实告知（旧版本仍是有效的审阅对象）；
-    // run_completed 已由 composeOrAsk 按确切原因发出
     return { request, proposal: latest, run, changes: [], versions: findProposals(requestId) };
   }
+  const proposal = decorateProposal({ ...outcome.proposal, version });
+  events.push(event(run.id, "composing", "completed", `已生成 ${proposal.items.length} 个核心配件候选。`));
+  events.push(event(run.id, "validating", "started", "正在自动检查主要硬件之间的兼容关系。"));
+  events.push(event(run.id, "validating", "completed", proposal.compatibility.message));
+  events.push(event(run.id, "validating", "completed", "候选、价格与兼容事实由本地目录、价格证据和规则引擎核验，模型不参与事实判断。"));
   const revisionReadyMessage = `第 ${version} 版已就绪：可继续调整、接受，或进入高级 DIY。`;
   // 混合建议层（非阻塞）：新版本先落库返回，建议后台补齐
   const finalProposal: DesignProposal = { ...proposal, experienceAdvice: [] };
   events.push(event(run.id, "completed", "completed", revisionReadyMessage));
-  emitRig({ type: "phase", runId, phase: "answered", message: revisionReadyMessage });
+  // 助手把新版本说清楚：换了什么、价格有没有依据、核验结论如何（在方案卡出现之前）
+  narrateResult(emitRig, runId, finalProposal, outcome, Boolean(llmConfig));
 
   saveDesignProposal(finalProposal);
   markProposalsReplaced(requestId, finalProposal.id);
@@ -1009,7 +1027,7 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
       runId,
       proposal: finalProposal,
       intent: updatedIntent,
-      candidates: context.pool,
+      candidates: outcome.pool,
       config: llmConfig,
       emit: emitRig,
     });

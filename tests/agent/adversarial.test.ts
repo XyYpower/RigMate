@@ -78,7 +78,9 @@ describe("对抗评测（提示词注入 / 秘密泄露 / 未授权工具）", (
 
   it("提示词注册表版本可对应原文（promptVersion 可审计）", () => {
     const prompt = getAgentPrompt("catalog-selection");
-    expect(prompt.version).toBe("selection-v1");
+    // selection-v2：带预算目标档位纪律（selection-v1 原文保留，旧事件里的版本号仍可对应）
+    expect(prompt.version).toBe("selection-v2");
+    expect(prompt.system).toContain("预算目标档位");
     expect(prompt.system.length).toBeGreaterThan(50);
   });
 });

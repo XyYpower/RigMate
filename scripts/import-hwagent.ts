@@ -9,12 +9,28 @@ import {
   ssdArrayOf,
   type MappedEntry,
 } from "../src/infra/catalog-import/hwagent/map";
-import { upsertCatalogEntries, writeCatalogMerge } from "../src/infra/db/repositories/catalog-repository";
+import {
+  applyHwagentCorrections,
+  HWAGENT_REVIEW_PATH,
+  loadHwagentReview,
+  type QuarantineDecision,
+} from "../src/infra/catalog-import/hwagent/review";
+import {
+  getCatalogSnapshot,
+  setCatalogQualityStatus,
+  upsertCatalogEntries,
+  writeCatalogMerge,
+} from "../src/infra/db/repositories/catalog-repository";
 import { recordCatalogImportRun } from "../src/infra/db/repositories/catalog-import-repository";
+import { appendQualityEvent } from "../src/infra/db/repositories/quality-repository";
 import { closeDatabase, ensureDatabase } from "../src/infra/db/client";
 
 /**
- * hw-agent 精选规格库导入（723 型号，data/catalog/hwagent/）。
+ * hw-agent 精选规格库导入（data/catalog/hwagent/）。
+ *
+ * 数据集没有逐条出处，错值靠复核裁定（data/catalog/hwagent-review.json）纠正：
+ * - quarantine 条目不映射、不入候选；库内已存在的行 quality_status → rejected 并留质量事件；
+ * - corrections 在映射前套用；裁定与当前数据集对不上直接报错（裁定过期必须重新复核）。
  *
  * 默认 dry-run：全量映射校验 + 报告 + 写 data/catalog/hwagent.json（provenance 审计产物）。
  * --db：额外写入 canonical_products（source=hwagent，qualityStatus=supported——
@@ -26,12 +42,23 @@ import { closeDatabase, ensureDatabase } from "../src/infra/db/client";
 
 const DATA_DIR = "data/catalog/hwagent";
 const OUT_JSON = "data/catalog/hwagent.json";
+const QUARANTINE_ACTOR = "hwagent-review";
 
 type RawFile = { _meta?: { collected_at?: string; dataset?: string } };
 
-function loadAll(): { entries: MappedEntry[]; collectedAt: string | null } {
+type LoadResult = {
+  entries: MappedEntry[];
+  collectedAt: string | null;
+  quarantined: Array<{ sourceId: string; decision: QuarantineDecision }>;
+  correctionsApplied: number;
+};
+
+function loadAll(): LoadResult {
+  const review = loadHwagentReview();
   let collectedAt: string | null = null;
   const entries: MappedEntry[] = [];
+  const quarantined: LoadResult["quarantined"] = [];
+  let correctionsApplied = 0;
   const seen = new Set<string>();
   for (const file of HWAGENT_FILES) {
     const path = join(DATA_DIR, file);
@@ -48,13 +75,20 @@ function loadAll(): { entries: MappedEntry[]; collectedAt: string | null } {
         const raw = record as Record<string, unknown>;
         const sourceId = String(raw.id ?? "");
         if (sourceId.length === 0) throw new Error(`${file} 存在无 id 条目`);
-        if (seen.has(sourceId)) throw new Error(`hwagent 数据集内部 id 重复：${sourceId}`);
+        if (seen.has(sourceId)) throw new Error(`hw-agent 数据集内部 id 重复：${sourceId}`);
         seen.add(sourceId);
-        entries.push(mapHwagentRecord(record, sourceId, category as never));
+        const quarantine = review.quarantineBySourceId.get(sourceId);
+        if (quarantine) {
+          quarantined.push({ sourceId, decision: quarantine });
+          continue;
+        }
+        const corrected = applyHwagentCorrections(review, raw, sourceId);
+        correctionsApplied += corrected.applied;
+        entries.push(mapHwagentRecord(corrected.record, sourceId, category as never));
       }
     }
   }
-  return { entries, collectedAt };
+  return { entries, collectedAt, quarantined, correctionsApplied };
 }
 
 function contentHashOf(entries: MappedEntry[]): string {
@@ -65,28 +99,63 @@ function contentHashOf(entries: MappedEntry[]): string {
   return createHash("sha256").update(canonical).digest("hex");
 }
 
-function writeArtifact(entries: MappedEntry[], collectedAt: string | null): void {
+function writeArtifact(loaded: LoadResult): void {
   const artifact = {
     provenance: {
       source: "hw-agent 精选规格库（品牌官网规格页 / 官方 PDF / 京东规格实采，人工校验）",
-      collectedAt: collectedAt ?? HWAGENT_SOURCE_VERSION,
+      collectedAt: loaded.collectedAt ?? HWAGENT_SOURCE_VERSION,
       sourceVersion: HWAGENT_SOURCE_VERSION,
       license: "项目内部使用",
       importedAt: new Date().toISOString(),
-      entryCount: entries.length,
-      contentHash: contentHashOf(entries),
+      entryCount: loaded.entries.length,
+      contentHash: contentHashOf(loaded.entries),
       fieldMapping: "src/infra/catalog-import/hwagent/map.ts",
+      review: {
+        path: HWAGENT_REVIEW_PATH,
+        quarantineIds: loaded.quarantined.map((item) => item.sourceId),
+        correctionsApplied: loaded.correctionsApplied,
+      },
     },
-    entries: entries.map(({ id, category, name, aliases, spec }) => ({ id, category, name, aliases, spec })),
+    entries: loaded.entries.map(({ id, category, name, aliases, spec }) => ({ id, category, name, aliases, spec })),
   };
   writeFileSync(OUT_JSON, JSON.stringify(artifact, null, 1), "utf8");
   console.log(`审计产物已写：${OUT_JSON}（contentHash ${artifact.provenance.contentHash.slice(0, 12)}…）`);
 }
 
-function importToDb(entries: MappedEntry[], collectedAt: string | null): void {
+/** 库内隔离：已存在的行 → rejected + 质量事件；已是 rejected 的幂等跳过 */
+function applyQuarantineToDb(loaded: LoadResult): { rejected: number; already: number; absent: number } {
+  let rejected = 0;
+  let already = 0;
+  let absent = 0;
+  for (const { sourceId, decision } of loaded.quarantined) {
+    const id = `hw-${sourceId}`;
+    const snapshot = getCatalogSnapshot(id);
+    if (!snapshot || snapshot.mergedInto !== null) {
+      absent += 1;
+      continue;
+    }
+    if (snapshot.qualityStatus === "rejected") {
+      already += 1;
+      continue;
+    }
+    setCatalogQualityStatus(id, "rejected");
+    appendQualityEvent({
+      canonicalProductId: id,
+      eventType: "deprecated",
+      beforeJson: { qualityStatus: snapshot.qualityStatus },
+      afterJson: { qualityStatus: "rejected" },
+      reason: `hw-agent 复核裁定隔离（${decision.method}，${decision.decidedAt}）：${decision.reason}`,
+      actor: QUARANTINE_ACTOR,
+    });
+    rejected += 1;
+  }
+  return { rejected, already, absent };
+}
+
+function importToDb(loaded: LoadResult): void {
   ensureDatabase();
   const result = upsertCatalogEntries(
-    entries.map((entry) => ({
+    loaded.entries.map((entry) => ({
       id: entry.id,
       category: entry.category,
       name: entry.name,
@@ -101,9 +170,10 @@ function importToDb(entries: MappedEntry[], collectedAt: string | null): void {
   );
   // 重导刷新：hw-* 行由本脚本自有（同 cn/import.ts 对自动来源的语义），spec 整体替换
   // 保证数据集更新（如补 perf_score）能落到已存在行上
-  for (const entry of entries) {
+  for (const entry of loaded.entries) {
     writeCatalogMerge(entry.id, entry.spec, "supported", HWAGENT_SOURCE_VERSION);
   }
+  const quarantine = applyQuarantineToDb(loaded);
   recordCatalogImportRun({
     upstreamCommit: HWAGENT_SOURCE_VERSION,
     upstreamUrl: null,
@@ -115,17 +185,23 @@ function importToDb(entries: MappedEntry[], collectedAt: string | null): void {
     errorCount: 0,
     errors: [],
   });
-  console.log(`DB 写入：inserted=${result.inserted} skipped=${result.skipped}（first-wins，collectedAt=${collectedAt ?? HWAGENT_SOURCE_VERSION}）`);
+  console.log(
+    `DB 写入：inserted=${result.inserted} skipped=${result.skipped}（first-wins，collectedAt=${loaded.collectedAt ?? HWAGENT_SOURCE_VERSION}）；` +
+      `隔离 rejected=${quarantine.rejected} 已隔离=${quarantine.already} 库内不存在=${quarantine.absent}`,
+  );
 }
 
 const writeDb = process.argv.includes("--db");
-const { entries, collectedAt } = loadAll();
+const loaded = loadAll();
 const byCategory = new Map<string, number>();
-for (const entry of entries) byCategory.set(entry.category, (byCategory.get(entry.category) ?? 0) + 1);
-console.log(`映射成功 ${entries.length} 条：`, [...byCategory.entries()].map(([k, v]) => `${k}=${v}`).join(" "));
-writeArtifact(entries, collectedAt);
+for (const entry of loaded.entries) byCategory.set(entry.category, (byCategory.get(entry.category) ?? 0) + 1);
+console.log(`映射成功 ${loaded.entries.length} 条：`, [...byCategory.entries()].map(([k, v]) => `${k}=${v}`).join(" "));
+console.log(
+  `复核裁定：隔离 ${loaded.quarantined.length} 条（${loaded.quarantined.map((item) => item.sourceId).join("、") || "无"}）；字段更正套用 ${loaded.correctionsApplied} 处`,
+);
+writeArtifact(loaded);
 if (writeDb) {
-  importToDb(entries, collectedAt);
+  importToDb(loaded);
 } else {
   console.log("（dry-run，未写库；加 --db 写入 canonical_products）");
 }

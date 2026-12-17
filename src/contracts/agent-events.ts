@@ -32,6 +32,7 @@ export const rigEventTypeSchema = z.enum([
   "question",
   "proposal",
   "user_message",
+  "message",
   "run_completed",
   "revision_merged",
   "answer",
@@ -84,6 +85,13 @@ export const rigPayloadSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("user_message"),
+    runId: z.string(),
+    text: z.string(),
+  }),
+  z.object({
+    // 助手发言（对话式会话）：模型零参与的模板叙述，内容只来自意图、候选池、
+    // 方案与核验结果——用户在时间线上直接读到的"助手说话"，与过程行（相位/工具）分开
+    type: z.literal("message"),
     runId: z.string(),
     text: z.string(),
   }),

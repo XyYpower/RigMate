@@ -2,6 +2,7 @@ import type { BuildItem, BuildItemCategory, Finding } from "@/domain/build/types
 import type { StructuredIntent } from "@/contracts/design";
 import type { CandidateSummary } from "@/domain/catalog/ranking";
 import { existingPartCategories } from "./revision";
+import { isOverBudget } from "./budget-tiers";
 import { transientItemOf, type CandidateQualityContext } from "./proposal";
 
 /**
@@ -11,8 +12,10 @@ import { transientItemOf, type CandidateQualityContext } from "./proposal";
  * 要等整份方案生成后才检查，冲突只能事后换件。这里用同一套确定性规则当裁判，
  * 在挑每一件时就避开会与已选件冲突的候选：
  * - 顺序 cpu → motherboard → cooler → ram → gpu → case → psu → storage（先平台、后受约束的类别）；
- * - 每类按排名逐个试（排名已含预算档位门），取第一个既无阻断也无警告的候选；
- *   整类都做不到时退回"阻断最少、警告最少"的那个，交给后续换件迭代与核验台如实呈现；
+ * - 每类按排名逐个试（排名已含预算档位门），取得分最好的候选，得分依次比：
+ *   阻断数 → 是否超出预算口径 → 警告数。预算口径夹在中间：一条取舍提醒不能把候选
+ *   顶到超预算的型号后面（预算是用户给的硬条件，警告只是提醒），但真正的兼容阻断仍优先避开；
+ * - 整类都做不到零阻断、不超预算时退回得分最好的那个，交给后续换件迭代与核验台如实呈现；
  * - pins（用户点名型号 / 模型已选的类别）先落位且不会被换掉——不替换用户明确保留的硬件；
  * - 电源优先取满足容量的最小功率（数据集口径：峰值 × 1.25 ≤ 额定），不为余量多花预算。
  *
@@ -49,18 +52,32 @@ export type ComposeInput = {
 
 type Chosen = { candidate: CandidateSummary; item: BuildItem };
 
-type ConstraintScore = { blocks: number; warns: number };
+type ConstraintScore = { blocks: number; overBudget: boolean; warns: number };
 
-function scoreOf(check: ComposeInput["check"], chosen: readonly Chosen[], item: BuildItem): ConstraintScore {
+function scoreOf(
+  check: ComposeInput["check"],
+  chosen: readonly Chosen[],
+  item: BuildItem,
+  candidate: CandidateSummary,
+  intent: Pick<StructuredIntent, "budgetCents" | "useCases">,
+): ConstraintScore {
   const findings = check([...chosen.map((entry) => entry.item), item]);
   return {
     blocks: findings.filter((finding) => finding.status === "block").length,
+    overBudget: isOverBudget(candidate, intent),
     warns: findings.filter((finding) => finding.status === "warn").length,
   };
 }
 
+/** 得分比较：阻断 → 超预算 → 警告（预算是硬条件，取舍提醒不是） */
 function isCleaner(next: ConstraintScore, current: ConstraintScore): boolean {
-  return next.blocks < current.blocks || (next.blocks === current.blocks && next.warns < current.warns);
+  if (next.blocks !== current.blocks) return next.blocks < current.blocks;
+  if (next.overBudget !== current.overBudget) return !next.overBudget;
+  return next.warns < current.warns;
+}
+
+function isClean(score: ConstraintScore): boolean {
+  return score.blocks === 0 && !score.overBudget && score.warns === 0;
 }
 
 /** 估算整机峰值（与 R-PSU-001 同公式）；CPU 功耗未知时返回 null，电源保持排名顺序 */
@@ -128,9 +145,9 @@ export function composeCoherentPicks(input: ComposeInput): Partial<Record<BuildI
     let best: { candidate: CandidateSummary; score: ConstraintScore } | null = null;
     for (const candidate of orderForCategory(category, bucket, chosen)) {
       const item = transientItemOf(candidate, input.qualityContextByCanonicalId?.get(candidate.canonicalId));
-      const score = scoreOf(input.check, chosen, item);
+      const score = scoreOf(input.check, chosen, item, candidate, input.intent);
       if (!best || isCleaner(score, best.score)) best = { candidate, score };
-      if (score.blocks === 0 && score.warns === 0) break;
+      if (isClean(score)) break;
     }
     choose(best!.candidate);
   }

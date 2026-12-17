@@ -7,7 +7,8 @@ import type { CandidateSummary } from "@/domain/catalog/ranking";
 import { generateDesignProposal } from "@/domain/design/proposal";
 import { composeCoherentPicks, namedPicksOf } from "@/domain/design/compose";
 import { TIER_SLACK } from "@/domain/design/budget-tiers";
-import { BUILD_CATEGORY_LABELS } from "@/domain/build/category-labels";
+import { ANOMALY_TEXT } from "@/domain/design/narrative";
+import { BUILD_CATEGORY_LABELS, buildCategoryLabels } from "@/domain/build/category-labels";
 import { AgentRunState } from "./run-state";
 import { withModelFallback } from "./fallback";
 import { createRunCompatibilityCheckTool } from "./tools/compatibility-tools";
@@ -119,8 +120,9 @@ export async function orchestrateDesignGeneration(input: {
 }): Promise<DesignGenerationOrchestration> {
   const runState = new AgentRunState(input.attempt.attemptId, input.onEvent);
   const attempts = [input.attempt];
-  runState.advance("目标已接收并通过安全筛查。");
-  runState.advance("目标已结构化，开始检索质量门候选。");
+  // 过程文案会原样进时间线：只说用户听得懂的话，内部术语与原始报错不进 message
+  runState.advance("目标已接收。");
+  runState.advance("开始检索目录。");
   let compatibilityToolRuleIds: string[] = [];
 
   try {
@@ -138,9 +140,9 @@ export async function orchestrateDesignGeneration(input: {
     const namedCount = categoryPool.filter((candidate) => candidate.bucket === "exact" || candidate.bucket === "alias").length;
     const diversityCount = categoryPool.filter((candidate) => candidate.bucket === "diversity").length;
     const bucketNote = namedCount > 0 ? `，点名型号 ${namedCount} 条` : "";
-    const diversityNote = diversityCount > 0 ? `，档位补召回 ${diversityCount} 条` : "";
+    const diversityNote = diversityCount > 0 ? `，另有 ${diversityCount} 个不同档位的候选` : "";
     runState.log(
-      `已检索 ${category}：命中 ${categoryPool.length} 个候选${bucketNote}${diversityNote}。`,
+      `${BUILD_CATEGORY_LABELS[category]}：命中 ${categoryPool.length} 个候选${bucketNote}${diversityNote}。`,
       {
         retrievalIds: categoryPool.map((candidate) => candidate.canonicalId),
         toolCalls: [
@@ -168,7 +170,7 @@ export async function orchestrateDesignGeneration(input: {
     }
   }
   runState.advance(
-    `质量门后有效候选 ${pool.length} 条（目录 ${retrieved.catalogSize} 条）。`,
+    `通过资料核验的候选 ${pool.length} 条。`,
     {
       retrievalIds: pool.map((candidate) => candidate.canonicalId),
       toolCalls: [
@@ -211,7 +213,7 @@ export async function orchestrateDesignGeneration(input: {
   };
 
   if (pool.length === 0) {
-    runState.anomaly("质量门后无任何候选，不能生成方案。", { errorCode: "EMPTY_CANDIDATE_POOL" });
+    runState.anomaly(ANOMALY_TEXT.EMPTY_CANDIDATE_POOL, { errorCode: "EMPTY_CANDIDATE_POOL" });
     return { ...base, status: "empty_pool", runtimeEvents: runState.all() };
   }
 
@@ -235,14 +237,15 @@ export async function orchestrateDesignGeneration(input: {
       usedModelPath = true;
     } else {
       fallbackReason = outcome.reason;
-      runState.anomaly(outcome.reason, {
+      // message 是用户在时间线上看到的说法；原始原因只进 fallback 审计字段
+      runState.anomaly(ANOMALY_TEXT.MODEL_FALLBACK, {
         fallback: { reason: outcome.reason, from: input.attempt.model, to: "rule-engine" },
         errorCode: "MODEL_FALLBACK",
       });
     }
   } else if (input.tryModelSelection) {
     fallbackReason = "模型尝试已超过截止时间";
-    runState.anomaly(fallbackReason, {
+    runState.anomaly(ANOMALY_TEXT.MODEL_DEADLINE, {
       fallback: { reason: fallbackReason, from: input.attempt.model, to: "rule-engine" },
       errorCode: "MODEL_DEADLINE",
     });
@@ -290,7 +293,9 @@ export async function orchestrateDesignGeneration(input: {
     },
   });
   if (generated.status === "insufficient") {
-    runState.anomaly(`候选不足：缺 ${generated.missingCategories.join("、")}。`, { errorCode: "INSUFFICIENT_CANDIDATES" });
+    runState.anomaly(`候选不足：缺少${buildCategoryLabels(generated.missingCategories)}，这次没有生成方案。`, {
+      errorCode: "INSUFFICIENT_CANDIDATES",
+    });
     return {
       ...base,
       status: "insufficient",
@@ -300,13 +305,13 @@ export async function orchestrateDesignGeneration(input: {
     };
   }
   if (generated.status !== "ok") {
-    runState.anomaly("生成器返回了未知状态。", { errorCode: "GENERATION_UNKNOWN" });
+    runState.anomaly(ANOMALY_TEXT.GENERATION_UNKNOWN, { errorCode: "GENERATION_UNKNOWN" });
     return { ...base, status: "blocked", fallbackReason, runtimeEvents: runState.all() };
   }
 
   let proposal = generated.proposal;
   let findings = generated.findings;
-  runState.advance(`已组合 ${proposal.items.length} 个核心配件候选。`);
+  runState.advance(`已选出 ${proposal.items.length} 件配件。`);
   // 有限迭代：检查 → 换件 → 再检查，最多 2 轮。每个被点名的类别先问模型（可用时），
   // 模型给不出或提案未改善时，由规则按排名在同类别候选里找不升档的替换——模型不可用时
   // 冲突也能自动修复。只有当换件确实减少阻断（或阻断持平且警告减少）时才采纳，否则保留
@@ -444,12 +449,12 @@ export async function orchestrateDesignGeneration(input: {
   });
   if (grounding.downgradedCategories.length > 0) {
     proposal = downgradeUnverifiedPrices(proposal, grounding.downgradedCategories);
-    runState.anomaly(`价格主张缺少证据来源，已降级为 unknown：${grounding.downgradedCategories.join("、")}。`, {
+    runState.anomaly(ANOMALY_TEXT.PRICE_CLAIM_DOWNGRADED, {
       errorCode: "PRICE_CLAIM_DOWNGRADED",
     });
   }
   if (!grounding.ok) {
-    runState.anomaly("方案存在无法降级的主张违规，阻止回答。", { errorCode: "GROUNDING_BLOCKED" });
+    runState.anomaly(ANOMALY_TEXT.GROUNDING_BLOCKED, { errorCode: "GROUNDING_BLOCKED" });
     return {
       ...base,
       status: "blocked",
@@ -462,7 +467,7 @@ export async function orchestrateDesignGeneration(input: {
       runtimeEvents: runState.all(),
     };
   }
-  runState.advance(`兼容性与主张验证完成（${proposal.compatibility.message}）。`, {
+  runState.advance(`兼容性核验完成：${proposal.compatibility.message}`, {
     retrievalIds: pool.map((candidate) => candidate.canonicalId),
     toolCalls: [
       {
@@ -490,7 +495,7 @@ export async function orchestrateDesignGeneration(input: {
   } catch (error) {
     // 内部错误细节只进服务器日志：审计事件不携带可泄露内部实现的文本
     console.error("[agent-orchestrator] 只读工具不可用：", error);
-    runState.anomaly("只读工具暂时不可用，已阻止回答。", {
+    runState.anomaly(ANOMALY_TEXT.TOOL_UNAVAILABLE, {
       errorCode: "TOOL_UNAVAILABLE",
     });
     return {

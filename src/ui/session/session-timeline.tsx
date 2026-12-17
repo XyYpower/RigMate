@@ -4,7 +4,7 @@ import { Fragment } from "react";
 import { ChevronDown } from "lucide-react";
 import type { DesignProposal, ProposalChange } from "@/contracts/design";
 import type { SessionRunStatus, TimelineItem } from "./session-state";
-import { toolMetaOf, toolSummaryOf } from "./tool-renderers";
+import { anomalyTextOfItem, toolMetaOf, toolSummaryOf } from "./tool-renderers";
 
 /**
  * 会话时间线（agent-ui-design §5.3，P2）：TimelineItem[] → 消息流。
@@ -183,6 +183,14 @@ function renderItem(
       return <p className="session-run-divider">第 {item.runNumber} 轮 · {item.model === "rule-engine" ? "规则搭配" : "AI 搭配"}</p>;
     case "user":
       return <p className="session-user-text">{item.text}</p>;
+    case "message":
+      // 助手发言（模型零参与的模板叙述）：对话气泡，和过程行（相位/工具）分开
+      return (
+        <div className="session-assistant" data-testid="session-assistant-text">
+          <span className="session-assistant-label">装机助手</span>
+          <p className="session-assistant-text">{item.text}</p>
+        </div>
+      );
     case "phase": {
       const label = PHASE_LABELS[item.phase] ?? item.phase;
       return (
@@ -200,7 +208,7 @@ function renderItem(
         <details
           className={`session-tool state-${item.state}`}
           open={item.state === "running"}
-          title={item.state === "error" ? `工具执行失败：${summary}` : undefined}
+          title={item.state === "error" ? `工具执行失败：${item.detail}` : undefined}
         >
           <summary>
             <span className="session-tool-state" aria-hidden />
@@ -223,8 +231,11 @@ function renderItem(
     }
     case "anomaly":
       return (
-        <p className="session-anomaly-text">
-          {item.message}
+        <p
+          className="session-anomaly-text"
+          title={anomalyTextOfItem(item) === item.message ? undefined : item.message}
+        >
+          {anomalyTextOfItem(item)}
           {item.fallback && (
             <span className="session-anomaly-fallback">已自动改用备用方式继续，结果不受影响。</span>
           )}
