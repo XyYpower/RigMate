@@ -12,7 +12,8 @@ test("M36 数据质量只读报表：质量状态、队列计数与关键字段�
   await expect(page.getByText(/来源过期（[\d.]+%）/)).toBeVisible();
   await expect(page.getByText(/待审核（新品 \d+、缺字段 \d+、冲突 \d+、过期 \d+）/)).toBeVisible();
 
-  const qualityTable = page.getByRole("table").nth(1);
+  // 硬件资料页默认展示目录条目后，页面会出现多张表；质量表按数据质量面板锚点精确定位
+  const qualityTable = page.locator('[aria-labelledby="catalog-quality-title"] table');
   await expect(qualityTable.getByRole("columnheader", { name: "关键字段完整率" })).toBeVisible();
   await expect(qualityTable.getByRole("columnheader", { name: "条目" })).toBeVisible();
   await expect(page.getByText(/每条的规格都有出处/)).toBeVisible();

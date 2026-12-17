@@ -43,10 +43,10 @@
 > 本节用于**多个 AI 同时开发时互相定位**，避免改到对方的文件。
 > 每条工作线有独立文档，可以独立更新，互不覆盖。
 
-| 工作线 | 独立文档 | 主要改动路径 | 状态（2026-10-13） |
+| 工作线 | 独立文档 | 主要改动路径 | 状态（2026-12-16） |
 |---|---|---|---|
 | **A：Agent UI / LLM 运行时** | 见 §0 交接快照 | `src/application/agent/`、`src/app/api/design/`、`src/ui/session/`、`src/app/globals.css`、`src/app/page.tsx` | 混合建议层已落地（v4.27）；余 Phase 2 召回 + 文本流式 |
-| **A-UI：UI 产品化 v3（ZCode 架构移植，浅色）** | 根目录 `DESIGN.md`（**v3**，2026-10-23 起） | `DESIGN.md`、`src/ui/theme.css`、`src/app/globals.css`、`src/ui/workbench/**`、`src/app/page.tsx`、`src/app/layout.tsx`、`src/app/diy/**`、`src/app/projects/**`（页签化：page+projects-inner）、`src/ui/session/**`（+session-list-section 共享列表）、`src/ui/status-vocabulary.ts`（全站状态词）、`src/ui/components/load-error.tsx`、`package.json` | **v3 自解释化已完成（2026-10-23）**：验收线=删掉小字页面仍可懂。落地：统一状态词汇（草稿四态全站一套）、LoadError 替换 6 处 dev-server 泄露、开发者口吻清零（AI 挑选型号/规则搭配等）、首页信任 chips（真实目录数 26,241）、我的方案页签化（正式方案/AI 会话，/design 变兼容路由）、整机复核收纳为展开面板、导航重构（主入口 4 个 + 数据运营分组含审核台直达）、DIY 余量尺内联图例。门禁全绿（558 单测 + 59 E2E + 数据门 6 项 + build）。遗留：硬件资料/报告页文案全面重写、运营页产品化（未排期）。与 §0 ADR"否决整体套用 ZCode"不冲突：只借 token 架构，不移植代码、不做深色 |
+| **A-UI：UI 产品化 v5（精密仪器 × 现代 Agent）** | 根目录 `DESIGN.md`（**v5**，2026-12-16 起） | `DESIGN.md`、`src/ui/theme.css`、`src/app/globals.css`、`src/ui/workbench/**`、`src/ui/v2-workspace.css`、`src/app/page.tsx`、`src/app/layout.tsx`、`src/app/diy/**`、`src/app/projects/**`、`src/ui/session/**`、`src/app/evidence/page.tsx`、`src/app/review/page.tsx`、`src/app/hardware/page.tsx`、`src/app/builds/[id]/report/page.tsx`、`vitest.config.mts` | **v5 全站视觉重铸完成（2026-12-16）**：深石墨导航 + 暖石画布 + 柔阴影浮面；盒式输入/大圆角/柔阴影；首页居中 hero + 最近方案通栏；会话时间线降噪；DIY 三栏面板化；资料/运营页统一 WorkspaceHeader；硬件资料切换类别即显真实条目；报告整合为完整文档卡；修“我的方案”表重复时间列。DOM/E2E 锚点保持。验证：lint/typecheck + 557 单测 + build + 数据门禁 6 项 + E2E 59/59 通过；三档宽度无横向溢出。遗留：单测在 Git Bash 下 Vitest 5 runner 失败，Windows PowerShell 正常；沿用 v3 自解释/状态词/诚实红线。 |
 | **B：中文展示层 + 大陆目录采集** | [CN_CATALOG_AND_LOCALIZATION.md](./CN_CATALOG_AND_LOCALIZATION.md) | `src/domain/catalog/localization.ts`、`src/infra/catalog-import/cn/**`、`src/infra/catalog-import/display-names.ts`、`scripts/collect-cn-catalog.mts`、`scripts/repair-cn-names.ts`、`scripts/localization-report.ts`、`scripts/catalog-duplicate-report.ts`、`tests/catalog/**` | 已完成管道，见 B 文档 §4 结论 |
 
 **分工边界（避免冲突）**

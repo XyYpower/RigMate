@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { LoadError } from "@/ui/components/load-error";
+import { WorkspaceHeader } from "@/ui/workbench/workspace-header";
 
 type PendingItem = {
   evidenceId: string;
@@ -104,9 +105,7 @@ export default function ReviewDeskPage() {
 
   return (
     <main className="hw-page">
-      <header className="hw-head">
-        <h1>审核台</h1>
-      </header>
+      <WorkspaceHeader title="审核台" />
 
       <section className="sec">
         <div className="hw-sec-head">

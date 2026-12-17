@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { LoadError } from "@/ui/components/load-error";
 import { parseBulkEvidenceLines } from "@/ui/evidence-bulk";
+import { WorkspaceHeader } from "@/ui/workbench/workspace-header";
 
 type EvidenceRecord = {
   id: string;
@@ -193,9 +194,7 @@ export default function EvidencePage() {
 
   return (
     <main className="hw-page">
-      <header className="hw-head">
-        <h1>证据台账</h1>
-      </header>
+      <WorkspaceHeader title="证据台账" />
 
       <section className="sec">
         <div className="hw-sec-head">

@@ -388,7 +388,7 @@ export function ProjectsPageInner() {
               />
             </span>
             <Link href="/diy" className="pj-new">
-              ＋ 进入高级 DIY
+              <Plus size={13} aria-hidden /> 进入高级 DIY
             </Link>
           </div>
         {loadError && <LoadError label="项目列表没有加载出来" onRetry={() => { setLoadError(false); setReloadKey((k) => k + 1); }} />}
@@ -436,7 +436,6 @@ export function ProjectsPageInner() {
                         <td title={build.useCase ?? undefined}>{build.name}</td>
                         <td className="num">{build.items.length}</td>
                         <td className="num">{build.budgetCents !== null ? formatYuan(build.budgetCents) : "—"}</td>
-                        <td>{formatTime(build.updatedAt)}</td>
                         <td>{formatTime(build.updatedAt)}</td>
                         <td>
                           <Link className="pj-open" href={`/diy?project=${build.id}`}>

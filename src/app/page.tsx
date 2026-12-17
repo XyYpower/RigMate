@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { ArrowRight, ChevronRight } from "lucide-react";
+import { ArrowRight, Check, ChevronRight } from "lucide-react";
 
 type BuildSummary = {
   id: string;
@@ -24,8 +24,11 @@ const GOAL_SUGGESTIONS = [
   { tag: "代码虚拟机 · 1.5 万", full: "1 万 5 预算，写代码加虚拟机多开，不要灯效" },
 ];
 
+/** 信任事实行（安静小字）：系统能力，不夸大 */
+const TRUST_FACTS = ["已核硬件目录", "兼容规则逐条核验", "价格有据可查"];
+
 /**
- * 首页 = 会话起点（agent-ui，对齐 ZCode 空会话页模式）：
+ * 首页 = 会话起点（agent-ui）：居中 hero + composer 签名物。
  * 一个输入框，一句话进来；缺什么 agent 在会话里追问（用途 → 外观 → 预算），
  * 不用表单把用户拦在门外。提交即进会话页看生成全程（异步）。
  */
@@ -77,11 +80,19 @@ export default function Home() {
 
   return (
     <main className="home-page">
+      {/* hero：品牌标 + 大标题 + composer 签名物（居中构图） */}
       <div className="home-layout">
-        {/* 左主区：composer 是签名物 */}
         <div className="home-entry">
           <span className="home-brandmark" aria-hidden>R</span>
           <h1>你想配一台什么样的电脑？</h1>
+          <ul className="home-trust" aria-label="系统能力">
+            {TRUST_FACTS.map((fact) => (
+              <li key={fact}>
+                <Check size={13} strokeWidth={2.5} aria-hidden />
+                {fact}
+              </li>
+            ))}
+          </ul>
           <form className="home-composer" onSubmit={(event) => void startDesign(event)}>
             <label className="sr-only" htmlFor="design-goal">描述你的装机目标</label>
             <textarea
@@ -128,34 +139,34 @@ export default function Home() {
             很懂硬件？<Link href="/diy">直接进高级 DIY</Link>
           </p>
         </div>
-
-        {/* 右栏：最近方案真实列表（≥1200 双区，<1200 折到下方） */}
-        <aside className="home-side" aria-label="最近方案">
-          {builds.length > 0 ? (
-            <section className="home-recent wb-panel" aria-labelledby="recent-title">
-              <h2 id="recent-title">最近的方案</h2>
-              <ul>
-                {builds.map((build) => (
-                  <li key={build.id}>
-                    <Link href={`/diy?project=${build.id}`}>
-                      <span>{build.name}</span>
-                      <span className="home-recent-meta">{build.items.length} 件 · {formatTime(build.updatedAt)}</span>
-                    </Link>
-                  </li>
-                ))}
-                <li className="home-recent-more">
-                  <Link href="/projects?tab=sessions">全部 AI 会话 <ChevronRight size={12} aria-hidden /></Link>
-                </li>
-              </ul>
-            </section>
-          ) : (
-            <section className="home-recent wb-panel" aria-labelledby="recent-title">
-              <h2 id="recent-title">最近的方案</h2>
-              <p className="home-recent-empty">还没有方案，第一套会出现在这里。</p>
-            </section>
-          )}
-        </aside>
       </div>
+
+      {/* hero 下方：最近方案真实列表（通栏卡，跟随内容流） */}
+      <aside className="home-side" aria-label="最近方案">
+        {builds.length > 0 ? (
+          <section className="home-recent wb-panel" aria-labelledby="recent-title">
+            <h2 id="recent-title">最近的方案</h2>
+            <ul>
+              {builds.map((build) => (
+                <li key={build.id}>
+                  <Link href={`/diy?project=${build.id}`}>
+                    <span>{build.name}</span>
+                    <span className="home-recent-meta">{build.items.length} 件 · {formatTime(build.updatedAt)}</span>
+                  </Link>
+                </li>
+              ))}
+              <li className="home-recent-more">
+                <Link href="/projects?tab=sessions">全部 AI 会话 <ChevronRight size={12} aria-hidden /></Link>
+              </li>
+            </ul>
+          </section>
+        ) : (
+          <section className="home-recent wb-panel" aria-labelledby="recent-title">
+            <h2 id="recent-title">最近的方案</h2>
+            <p className="home-recent-empty">还没有方案，第一套会出现在这里。</p>
+          </section>
+        )}
+      </aside>
     </main>
   );
 }

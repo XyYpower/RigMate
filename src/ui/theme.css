@@ -1,13 +1,12 @@
 /*
- * RigMate 设计 tokens ——「三栏工作台」主题（DESIGN.md §2，2026-09-28 定稿；2026-10-23 v2 增补）
+ * RigMate 设计 tokens ——「精密仪器 × 现代 Agent」主题（DESIGN.md v5，2026-12-16 重构）
  *
- * 视觉事实源：docs/design/reference/*.png；契约：根目录 DESIGN.md（v2）。
- * --wb-* 唯一体系（浅灰白画布 + 纯白面板 + 蓝灰墨 + 仪器橙唯一强调）；
- * v2 新增：字号刻度（绑 --ui-font-size 单变量）、表面 hover 层、输入三态、嵌套圆角、浮层阴影。
+ * 契约：根目录 DESIGN.md（v5）。
+ * --wb-* 唯一体系：暖纸画布 + 纯白浮面 + 石墨导航 + 仪器橙唯一强调。
+ * v5 变更：中性色转暖（冷灰蓝→暖石）、导航改深色石墨、圆角增大、阴影柔化分层。
  */
 :root {
-  /* 字号刻度（DESIGN.md v4 §3）：固定 1.2 比率（hallmark app-screen 规则），
-     禁流式标题；标签/按钮/数据永不用展示字号。基准 14px。 */
+  /* 字号刻度（固定 1.2 比率）：禁流式标题；标签/按钮/数据永不用展示字号。基准 14px。 */
   --wb-text-xs: 11px;
   --wb-text-sm: 12px;
   --wb-text-caption: 13px;
@@ -15,9 +14,10 @@
   --wb-text-lg: 17px;
   --wb-text-xl: 20px;
   --wb-text-2xl: 24px;
+  --wb-text-hero: 34px;
   --wb-text-kpi: 30px;
 
-  /* 间距比例尺（hallmark scaffold）：语义间距对齐 4px 比例尺，消灭 off-scale 值 */
+  /* 间距比例尺（4px 基准） */
   --space-3xs: 2px;
   --space-2xs: 4px;
   --space-xs: 8px;
@@ -27,14 +27,19 @@
   --space-xl: 40px;
   --space-2xl: 64px;
 
-  /* 动效（hallmark）：状态动效专用 token + ease-out；装饰性动效零容忍（§8） */
+  /* 动效：状态动效专用；装饰性动效零容忍 */
   --dur-micro: 120ms;
   --dur-short: 220ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* 第二中性色（app-screen 规则）：承载侧栏/工具栏/面板，accent 只标动作与状态 */
-  --wb-chrome: #eef0f2;
-  --wb-chrome-hover: #e7e9ec;
+  /* 深色石墨导航（v5 签名表面）：承载品牌与导航，内容区保持明亮 */
+  --wb-chrome: #20242c;
+  --wb-chrome-hover: #2b303a;
+  --wb-chrome-active: #313743;
+  --wb-chrome-text: #c6ccd6;
+  --wb-chrome-text-strong: #f2f4f7;
+  --wb-chrome-text-faint: #7d8593;
+  --wb-chrome-line: rgba(255, 255, 255, 0.08);
 
   /* 反白墨色：橙底/深底上的文字 */
   --wb-ink-inverse: #ffffff;
@@ -44,21 +49,21 @@
   --font-ui: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
 
-  /* 三栏工作台基底（表面分层，禁止跨层使用） */
-  --wb-canvas: #f4f5f6;
+  /* 暖石中性色（表面分层，禁止跨层使用）：比旧冷灰更暖、更柔和 */
+  --wb-canvas: #f5f4f1;
   --wb-surface: #ffffff;
-  --wb-surface-subtle: #f8f9fa;
-  --wb-hover: #f8f9fa;
-  --wb-hairline: #e5e7eb;
-  --wb-hairline-strong: #d1d5db;
-  --wb-ink: #111827;
-  --wb-ink-muted: #6b7280;
-  --wb-ink-faint: #9ca3af;
+  --wb-surface-subtle: #f9f8f6;
+  --wb-hover: #f7f6f3;
+  --wb-hairline: #e8e5e0;
+  --wb-hairline-strong: #d9d4cc;
+  --wb-ink: #1b1f24;
+  --wb-ink-muted: #626a74;
+  --wb-ink-faint: #a3a8af;
 
-  /* 仪器橙：唯一主动作色 */
+  /* 仪器橙：唯一主动作色（品牌色不变，柔化 soft 底） */
   --wb-accent: #f4581c;
-  --wb-accent-hover: #e14e12;
-  --wb-accent-soft: #fdeee5;
+  --wb-accent-hover: #e04a0f;
+  --wb-accent-soft: #fdf0e7;
 
   /* 语义色（实色 + 徽章底）：只表达真实状态 */
   --wb-pass: #16a34a;
@@ -68,34 +73,37 @@
   --wb-block: #dc2626;
   --wb-block-soft: #fef3f2;
   --wb-unknown: #6b7280;
-  --wb-unknown-soft: #f3f4f6;
+  --wb-unknown-soft: #f3f2ef;
 
-  /* 输入三态（DESIGN.md §2 输入三态：冷静不发光） */
-  --wb-hairline-input-hover: #9aa3af;
-  --wb-input-focused: #fffdfa;
+  /* 输入三态（冷静不发光） */
+  --wb-hairline-input-hover: #a8adb3;
+  --wb-input-focused: #fffdfb;
 
-  /* 形状 / 阴影 / 动效（圆角按嵌套深度衰减；浮层独享 overlay 阴影） */
-  --wb-radius-panel: 12px;
-  --wb-radius-control: 8px;
-  --wb-radius-nested: 6px;
-  --wb-shadow-panel: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --wb-shadow-overlay: 0 8px 24px rgba(16, 24, 40, 0.12);
+  /* 形状（圆角按嵌套深度衰减，v5 整体增大一档，更现代） */
+  --wb-radius-panel: 14px;
+  --wb-radius-control: 10px;
+  --wb-radius-nested: 8px;
+
+  /* 阴影（v5 柔化分层：面板轻、浮层深，弱化生硬单线） */
+  --wb-shadow-panel: 0 1px 2px rgba(27, 31, 36, 0.04), 0 2px 6px rgba(27, 31, 36, 0.03);
+  --wb-shadow-raised: 0 2px 4px rgba(27, 31, 36, 0.05), 0 8px 20px rgba(27, 31, 36, 0.05);
+  --wb-shadow-overlay: 0 12px 32px rgba(27, 31, 36, 0.14);
   --wb-fast: var(--dur-micro);
   --wb-slow: var(--dur-short);
 
-  /* ---- 决策台扩展（2026-10-08 UI 重置）：固定十六进制，不用渐变/玻璃 ---- */
+  /* ---- 决策台扩展：固定十六进制，不用渐变/玻璃 ---- */
   /* 石墨结构色：轨道节点、标尺刻度文字等重结构元素 */
-  --wb-graphite: #1f2937;
-  --wb-graphite-soft: #374151;
+  --wb-graphite: #2b313a;
+  --wb-graphite-soft: #454d58;
   /* 铝灰槽位色：空槽位底与槽位边框 */
   --wb-alu: #cfd4db;
-  --wb-alu-soft: #e9ecef;
+  --wb-alu-soft: #eceef1;
   /* 蓝灰资料色：资料/参考类信息（区别于中性 unknown 灰） */
-  --wb-slate: #475569;
+  --wb-slate: #4a5a6c;
   --wb-slate-soft: #edf1f5;
   /* 轨道线：装配轨道的连接线 */
-  --wb-rail-line: #d7dbe0;
+  --wb-rail-line: #ddd9d3;
   /* 标尺线：预算标尺的轨道与刻度 */
-  --wb-ruler-line: #c6ccd4;
-  --wb-ruler-tick: #9aa3af;
+  --wb-ruler-line: #cbc6bd;
+  --wb-ruler-tick: #a3a8af;
 }

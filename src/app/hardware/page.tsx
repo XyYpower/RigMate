@@ -136,6 +136,20 @@ export default function HardwarePage() {
     };
   }, [reloadKey]);
 
+  // 打开页面或切换类别时直接给出真实目录条目，不让主任务停在空白面板；
+  // 手动检索仍由输入框与「检索」按钮触发，初始列表只取前 8 条控制阅读负担。
+  useEffect(() => {
+    let cancelled = false;
+    void fetch(`/api/catalog?category=${encodeURIComponent(selectedCategory)}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("catalog failed");
+        const data = await response.json();
+        if (!cancelled) setHits((data.entries ?? []).slice(0, 8));
+      })
+      .catch(() => { if (!cancelled) setHits([]); });
+    return () => { cancelled = true; };
+  }, [selectedCategory]);
+
   async function runSearch() {
     setSearching(true);
     try {
@@ -177,6 +191,7 @@ export default function HardwarePage() {
               className={selectedCategory === category ? "active" : ""}
               onClick={() => {
                 setSelectedCategory(category);
+                setSearchQuery("");
                 setHits(null);
               }}
             >
@@ -200,8 +215,8 @@ export default function HardwarePage() {
             placeholder={`在${CATEGORY_LABELS[selectedCategory]}里搜型号或关键词，例如 5070 / 速虎 / B650M`}
             aria-label="目录关键词"
           />
-          <button className="button secondary" onClick={() => void runSearch()} disabled={searching}>
-            {searching ? "检索中…" : "检索"}
+          <button className="button secondary" onClick={() => void runSearch()} disabled={searching || hits === null}>
+            {searching || hits === null ? "检索中…" : "检索"}
           </button>
         </div>
         {hits && (

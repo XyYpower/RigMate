@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { LoadError } from "@/ui/components/load-error";
 import type { Build, Finding } from "@/domain/build/types";
 import { CATEGORY_META, type ItemSpec } from "@/ui/category-form";
@@ -150,7 +151,7 @@ export default function ReportPage() {
         }
       />
       <div className="report-actions">
-        <Link href="/diy">← 回高级 DIY</Link>
+        <Link href="/diy"><ArrowLeft size={13} aria-hidden /> 回高级 DIY</Link>
         <button className="button primary" onClick={() => window.print()}>
           打印 / 导出 PDF
         </button>
@@ -176,7 +177,6 @@ export default function ReportPage() {
               : "尚未运行兼容性检查"}
           </span>
         </div>
-      </div>
 
       {/* 摘要数据行 */}
       <div className="report-dateline">
@@ -306,6 +306,7 @@ export default function ReportPage() {
         </p>
         <p className="report-line">· 本报告只核对兼容与配置，不构成价格建议；价格请以购买时的实际报价为准。</p>
       </section>
+      </div>
     </main>
   );
 }

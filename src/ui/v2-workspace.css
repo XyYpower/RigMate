@@ -757,3 +757,167 @@
   padding-top: 9px;
   padding-bottom: 9px;
 }
+
+/* ============================================================================
+   v5 精修（2026-12-16）：精密仪器 × 现代 Agent
+   保留 DOM 与 E2E 锚点，只收敛表面、密度和层级。
+   ========================================================================== */
+
+/* 方案工作台：主任务面板浮起，右栏只承载上下文 */
+.design-page { padding: 0 0 64px; }
+.design-page .page-grid { gap: 20px; padding-top: 24px; }
+.design-page .page-main { display: flex; flex-direction: column; }
+.design-page .build-summary {
+  margin-top: 0;
+  padding: 22px 24px;
+  box-shadow: var(--wb-shadow-raised);
+}
+.build-summary-badge { padding: 3px 10px; border-radius: 999px; font-size: var(--wb-text-xs); letter-spacing: 0.04em; }
+.build-summary h2 { line-height: 1.35; }
+.build-summary-tags span { padding: 4px 10px; background: var(--wb-surface); border: 1px solid color-mix(in srgb, var(--wb-accent) 12%, transparent); }
+.build-summary-price strong { line-height: 1.2; }
+.build-parts-section { border-color: var(--wb-hairline); box-shadow: var(--wb-shadow-panel); }
+.build-parts-section-head { padding: 17px 22px 14px; }
+.build-parts-head { padding: 10px 22px; letter-spacing: 0.02em; }
+.build-parts-row > summary { padding: 13px 22px; }
+.build-parts-row > summary:hover { background: var(--wb-hover); }
+.build-parts-detail { padding-top: 8px; padding-bottom: 16px; }
+.decision-banner { padding: 18px 22px; box-shadow: var(--wb-shadow-panel); }
+.decision-banner-icon { align-self: flex-start; margin-top: 2px; }
+.revision-inline { margin-top: 18px; }
+.revision-inline input { padding: 11px 18px; border-radius: 999px; }
+.revision-inline-submit { padding: 10px 18px !important; }
+.agent-progress-card-head, .requirement-card-head { padding-bottom: 12px; }
+.requirement-card dl > div { padding: 9px 0; }
+.design-notes { padding: 0 22px; }
+
+/* DIY：类别导轨 + 清单/录入 + 诊断，三栏各自成为清晰工作面 */
+.shell > .titleline { padding-top: 24px; }
+.shell > .dataline {
+  margin-top: 20px;
+  padding: 17px 20px;
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-hairline);
+  border-radius: var(--wb-radius-panel);
+  box-shadow: var(--wb-shadow-panel);
+}
+.shell > .ruler {
+  margin-top: 12px;
+  padding: 15px 20px 14px;
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-hairline);
+  border-radius: var(--wb-radius-panel);
+  box-shadow: var(--wb-shadow-panel);
+}
+.sheet.diy-grid {
+  grid-template-columns: 136px minmax(0, 1fr) 330px;
+  gap: 18px;
+  margin-top: 20px;
+}
+.diy-subnav { top: 84px; padding: 7px; gap: 3px; }
+.diy-subnav-item { height: 39px; padding: 0 12px; font-size: var(--wb-text-caption); }
+.diy-subnav-item.active { font-weight: 700; }
+.diy-subnav-item.active::before { display: none; }
+.diy-main { display: grid; gap: 16px; align-content: start; }
+.diy-main > .sec,
+.diy-main > .size-compare {
+  margin: 0;
+  padding: 17px 20px;
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-hairline);
+  border-radius: var(--wb-radius-panel);
+  box-shadow: var(--wb-shadow-panel);
+}
+.diy-main > .sec + .sec { margin-top: 0; }
+.diy-main .sec-head { padding-bottom: 11px; }
+.diy-main .sec-title { font-size: var(--wb-text-base); }
+.diy-main .addgrid { padding-top: 16px; }
+.diy-main .item-row { padding: 12px 2px; }
+.diy-main .item-row:last-child { border-bottom: 0; }
+.diy-main .item-action { display: inline-flex; align-items: center; gap: 4px; }
+.diy-aside { padding: 18px; }
+.diy-aside .sec + .sec { margin-top: 20px; }
+.diy-aside .finding { padding: 13px 0; }
+.diy-bottombar { padding: 14px 20px; }
+.empty-line { padding: 22px 0; text-align: center; }
+
+/* 我的方案 / 硬件资料 / 证据台账：统一的资料页骨架 */
+.hw-page { padding-top: 0; padding-bottom: 64px; }
+.hw-page .workbench-header {
+  margin-bottom: 22px;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+.hw-page .pj-tabs { margin-top: 0; padding: 0 4px; }
+.hw-page .pj-tab { padding: 10px 16px 11px; }
+.hw-page .pj-review { margin-top: 16px; padding: 8px 14px; }
+.hw-page .pj-review-panel { padding: 4px 6px 10px; border: 0; box-shadow: none; }
+.hw-page .hw-sec-head { gap: 12px; }
+.hw-page .hw-sec-head .pj-filter { display: inline-flex; align-items: center; }
+.hw-page .pj-group { margin-top: 20px; }
+.hw-page .pj-group:first-of-type { margin-top: 12px; }
+.hw-page .pj-group-label { margin-bottom: 8px; font-size: var(--wb-text-xs); letter-spacing: 0.04em; }
+.pj-new { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.hw-page .hw-table td { padding-top: 10px; padding-bottom: 10px; }
+.hw-page .hw-explore { margin-top: 0; padding: 0 22px 18px; box-shadow: var(--wb-shadow-panel); }
+.hw-explore-tabs { padding: 17px 0 14px; gap: 7px; }
+.hw-explore-tabs button { padding: 7px 15px; }
+.hw-explore-tabs button.active { box-shadow: inset 0 0 0 1px var(--wb-accent); }
+.hw-purpose { padding: 15px 0; border-left: 0; }
+.hw-purpose p { font-size: var(--wb-text-sm); }
+.hw-explore .hw-searchbar { padding-top: 15px; }
+.hw-explore .hw-searchbar .button { padding-inline: 18px; }
+.hw-panel-block { padding: 0 22px 8px; }
+.hw-panel-head { padding: 17px 0 13px; }
+.hw-stats { gap: 20px; }
+.hw-stat-num { letter-spacing: -0.03em; }
+.ev-form { padding-top: 4px; }
+.ev-filter { gap: 7px; margin: 16px 0 14px; }
+
+/* 报告：屏幕上是文档卡，打印仍是工程图框 */
+.report-page { padding-top: 24px; }
+.report-page .report-frame { padding: 24px 28px 22px; box-shadow: var(--wb-shadow-raised); }
+.report-title { line-height: 1.35; }
+.report-finding:last-child { border-bottom: 0; }
+
+/* 运行诊断与其他无 hw-page 骨架的运营页 */
+.diagnostics-page {
+  width: min(1180px, calc(100% - 48px));
+  margin: 0 auto;
+  padding-bottom: 56px;
+}
+.diagnostics-page > .workbench-header {
+  margin-inline: calc(-1 * clamp(16px, 3vw, 32px));
+  margin-bottom: 4px;
+}
+.diagnostics-sessions { padding: 20px 22px; }
+.diagnostics-list > li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--wb-hairline);
+}
+.diagnostics-list > li:last-child { border-bottom: 0; }
+
+@media (max-width: 1199px) {
+  .sheet.diy-grid { grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; }
+  .diy-subnav { margin-bottom: 2px; }
+}
+@media (max-width: 899px) {
+  .sheet.diy-grid { grid-template-columns: minmax(0, 1fr); }
+  .diagnostics-page { width: min(100% - 24px, 680px); }
+  .diagnostics-page > .workbench-header { margin-inline: -12px; }
+}
+@media (max-width: 720px) {
+  .design-page .page-grid { padding: 16px 12px 40px; }
+  .design-page .build-summary { padding: 18px; }
+  .build-parts-section-head { padding-inline: 16px; }
+  .build-parts-row > summary { padding-inline: 16px; }
+  .shell > .dataline { gap: 12px 24px; }
+  .diy-main > .sec, .diy-main > .size-compare { padding: 15px 16px; }
+  .hw-page .workbench-header { margin-bottom: 14px; }
+  .hw-page .hw-explore { padding-inline: 16px; }
+  .hw-page .hw-sec-head { flex-wrap: wrap; }
+  .hw-page .hw-sec-head .pj-filter { width: 100%; order: 3; }
+  .hw-page .pj-filter-input { width: 100%; }
+  .report-page { padding: 16px 12px 40px; }
+  .report-page .report-frame { padding: 18px 16px; }
+}

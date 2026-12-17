@@ -79,7 +79,7 @@ export function DesignSessionView({ requestId }: { requestId: string }) {
           </span>
         </div>
         <div className="session-header-actions">
-          <Link className="button secondary" href="/">新目标</Link>
+          <Link className="button ghost" href="/">新目标</Link>
           <Link className="button secondary" href={workbenchHref}>完整工作台</Link>
         </div>
       </header>

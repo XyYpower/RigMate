@@ -5,14 +5,15 @@
 > 方法借鉴：[VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md)（MIT）；产品决策与红线见 `docs/superpowers/specs/2026-09-28-rigmate-ui-redesign.md`。
 > 2026-09-28 定稿：替代旧"技术规格单"视觉体系（boards/ 已删除）。
 > 2026-10-23 v2 增补：借鉴 ZCode（zai-org/ZCode）DESIGN.md 的**设计系统架构**——字号刻度、表面分层、输入三态、圆角衰减、图标体系、工具摘要行模式。仅借架构不移植代码；亮色基底与仪器橙不变（与 ADR §3.6"否决整体套用 ZCode"不冲突）。
-> 2026-11-21 v4（hallmark full redesign）：**系统重推导 + 主链路四页全深度重构**——按 hallmark redesign 流程（app screen 路径），保留品牌（仪器橙/R 标/红线）与全部内容接线，重推导系统（比率字号刻度/间距比例尺/第二中性色/accent 纪律/密度/签名物），逐屏重组构图。
 > 2026-10-23 v3 增补：**自解释化改造**——验收线是"删掉辅助小字后页面功能仍可理解"（见 §1.5 三原则）；信息架构收敛（我的方案页签化、数据运营分组）；全站统一状态词汇（§6.1）。
+> 2026-11-21 v4（hallmark full redesign）：**系统重推导 + 主链路四页全深度重构**——按 hallmark redesign 流程（app screen 路径），保留品牌（仪器橙/R 标/红线）与全部内容接线，重推导系统（比率字号刻度/间距比例尺/第二中性色/accent 纪律/密度/签名物），逐屏重组构图。
+> 2026-12-16 v5（精密仪器 × 现代 Agent）：**全站视觉重铸，DOM/业务接线不变**——深色石墨导航 + 暖石画布 + 柔阴影浮面；输入改为盒式三态、圆角整体上调、首页居中 hero；资料页统一页头/面板骨架。可被页面实现引用：`src/ui/theme.css` + `globals.css` + `workbench.css` + `session.css` + `v2-workspace.css`。
 
 ## 1. Overview
 
-RigMate 是 PC 装机与升级决策的 Agent 工作台。视觉基调：**明亮、精致、工程感的三栏工作台**——浅灰白画布上浮白色面板，仪器橙作为唯一主动作色引导用户下一步，绿/琥珀/红只表达真实状态。信息层级永远是：中间当前任务 > 右侧上下文（Agent 进度、需求、诊断）> 左侧导航。
+RigMate 是 PC 装机与升级决策的小型专精 Agent。视觉基调：**精密仪器 × 现代 Agent 工作台**——深色石墨导航承载品牌，暖石画布上浮白色柔阴影面板，仪器橙作为唯一主动作色引导用户下一步，绿/琥珀/红只表达真实状态。信息层级永远是：中间当前任务 > 右侧上下文（Agent 进度、需求、诊断）> 左侧导航。
 
-不做：深色主题、渐变、玻璃拟态、卡片套卡片、工具日志墙、Agent 拟人形象、营销 hero。
+不做：全站深色主题（导航深色是品牌表面，不是全局暗色模式）、渐变、玻璃拟态、卡片套卡片、工具日志墙、Agent 拟人形象、营销 hero。
 
 ### 1.5 自解释三原则（v3，验收线：删掉辅助小字，页面功能仍可理解）
 
@@ -30,52 +31,54 @@ RigMate 是 PC 装机与升级决策的 Agent 工作台。视觉基调：**明�
 ## 2. Colors
 
 ### Brand & Accent
-- **Accent（仪器橙）** `#f4581c`：唯一主动作色。用于主按钮背景、当前导航项（浅橙底 + 橙图标 + 右侧短竖线）、Agent 时间线节点、重点价格、决策条主按钮。
-- **Accent Hover** `#e14e12`：主按钮悬停/按下加深。
-- **Accent Soft** `#fdeee5`：当前导航项底色、推荐徽章底、决策条背景（约 8% 透明橙的实色近似）。
+- **Accent（仪器橙）** `#f4581c`：唯一主动作色。用于主按钮背景、当前导航图标、Agent 时间线节点、重点价格、决策条主按钮。
+- **Accent Hover** `#e04a0f`：主按钮悬停/按下加深。
+- **Accent Soft** `#fdf0e7`：推荐徽章底、决策条背景、聚焦强调底。
 
 ### Surface
 表面按层级各司其职，**禁止跨层使用、禁止 ad hoc 透明度叠色**（如 `rgba(ink,0.6)` 这类临时值）：
-- **Canvas** `#f4f5f6`（`--wb-canvas`）：页面画布。浅灰白，刻意不纯白，让白面板浮起。
-- **Surface（面板）** `#ffffff`（`--wb-surface`）：三栏中所有内容面板、顶栏、卡片。
-- **Surface Subtle / Hover** `#f8f9fa`（`--wb-surface-subtle` = `--wb-hover`）：面板内的表格斑马纹、代码/摘要底、子导航与列表行**悬停底**。
-- **Hairline** `#e5e7eb`（`--wb-hairline`）：面板边框、行分隔线。1px，统一全站。
-- **Hairline Strong** `#d1d5db`（`--wb-hairline-strong`）：输入框边框、可点击分隔。
+- **Chrome（石墨导航）** `#20242c`（`--wb-chrome`）：左导航品牌表面；hover `#2b303a`，active `#313743`。
+- **Canvas（暖石画布）** `#f5f4f1`（`--wb-canvas`）：页面画布。暖灰，刻意不纯白，让白面板浮起。
+- **Surface（面板）** `#ffffff`（`--wb-surface`）：所有内容面板、顶栏、卡片。
+- **Surface Subtle / Hover** `#f9f8f6`（`--wb-surface-subtle` = `--wb-hover`）：面板内的摘要底、列表行悬停底。
+- **Hairline** `#e8e5e0`（`--wb-hairline`）：面板边框、行分隔线。1px，统一全站。
+- **Hairline Strong** `#d9d4cc`（`--wb-hairline-strong`）：输入框边框、可点击分隔。
 
-### 输入三态（ZCode 式"冷静不发光"）
-- 默认：白底 + `hairline-strong` 边框。
-- hover：边框加深一档（`#9aa3af`，`--wb-hairline-input-hover`），底色不变。
-- focus：边框转仪器橙，底色微升一档（`#fffdfa`，`--wb-input-focused`）；**不加发光 ring、不加大于 2px 的 outline**。
+### 输入三态（盒式，冷静不发光）
+- 默认：白底圆角盒 + `hairline-strong` 边框。
+- hover：边框加深一档（`#a8adb3`，`--wb-hairline-input-hover`），底色不变。
+- focus：边框转仪器橙，底色微升（`#fffdfb`，`--wb-input-focused`），用 3px 柔橙 `accent-soft` 环替代发光大 ring。
 - 同一时刻只允许一个焦点强调；焦点样式全站统一，禁止各页面自造。
 
 ### Text
-- **Ink** `#111827`：标题、正文主色（深蓝灰黑）。
-- **Ink Muted** `#6b7280`：次级说明、表头、时间戳。
-- **Ink Faint** `#9ca3af`：占位符、禁用文字。
+- **Ink** `#1b1f24`：标题、正文主色。
+- **Ink Muted** `#626a74`：次级说明、表头、时间戳。
+- **Ink Faint** `#a3a8af`：占位符、禁用文字。
 - 数字、价格、版本、时间戳一律 `tabular-nums` 等宽数字。
 
 ### Semantic（只表达真实状态，禁止装饰性使用）
 - **Pass 绿** `#16a34a`（底 `#ecfdf3`）：通过、可行、已确认。
 - **Warn 琥珀** `#d97706`（底 `#fffaeb`）：待补充、待确认、取舍。
 - **Block 红** `#dc2626`（底 `#fef3f2`）：兼容阻断、错误。
-- **Info/Neutral** `#6b7280`（底 `#f3f4f6`）：unknown/资料不足。
+- **Info/Neutral** `#6b7280`（底 `#f3f2ef`）：unknown/资料不足。
 - 状态呈现统一为 **StatusBadge**：色点/图标 + 状态词，禁止裸色块大面积铺底。
 
-### 结构与资料色（2026-10-08 决策台 UI 重置新增，均不表达状态语义）
-- **石墨结构** `#1f2937`（次级 `#374151`）：装配轨道节点、预算标尺刻度等重结构元素。
-- **铝灰槽位** `#cfd4db`（底 `#e9ecef`）：空槽位与槽位边框。
-- **蓝灰资料** `#475569`（底 `#edf1f5`）：资料/参考类说明（如检索来源、证据口径），区别于中性 unknown。
-- **轨道线** `#d7dbe0`：装配槽位间连接线；**标尺线** `#c6ccd4`/刻度 `#9aa3af`：预算标尺轨道与刻度。
+### 结构与资料色（不表达状态语义）
+- **石墨结构** `#2b313a`（次级 `#454d58`）：装配轨道节点、预算标尺刻度等重结构元素。
+- **铝灰槽位** `#cfd4db`（底 `#eceef1`）：空槽位与槽位边框。
+- **蓝灰资料** `#4a5a6c`（底 `#edf1f5`）：资料/参考类说明（如检索来源、证据口径），区别于中性 unknown。
+- **轨道线** `#ddd9d3`：装配槽位间连接线；**标尺线** `#cbc6bd`/刻度 `#a3a8af`：预算标尺轨道与刻度。
 
 ## 3. Typography
 
 - **字体**：中文系统无衬线栈 `"Segoe UI", "Microsoft YaHei", system-ui, sans-serif`；数字/价格/型号用 `ui-monospace` 等宽 + `tabular-nums`。
-- **字号刻度（v4，固定 1.2 比率，hallmark app-screen 规则）**：接口文字一律用刻度，禁止散装 px 与流式标题；标签/按钮/数据永不用展示字号。
+- **字号刻度（v4 基线，v5 补 hero，固定刻度，hallmark app-screen 规则）**：接口文字一律用刻度，禁止散装 px 与流式标题；标签/按钮/数据永不用展示字号。
 
   | Token | 值 | 角色 |
   |---|---|---|
-  | `--wb-text-kpi` | 30px | KPI 数字（唯一允许的大数字档） |
-  | `--wb-text-2xl` | 24px | 页面大标题（首页 h1、报告标题） |
+  | `--wb-text-hero` | 34px | 仅首页 hero h1 |
+  | `--wb-text-kpi` | 30px | KPI 数字 |
+  | `--wb-text-2xl` | 24px | 页面大标题（报告标题、窄屏首页 h1） |
   | `--wb-text-xl` | 20px | 一级阅读标题（方案名） |
   | `--wb-text-lg` | 17px | 区块标题（配置清单、兼容性诊断） |
   | `--wb-text-base` | 14px | 正文、表格、按钮、工作区标题 |
@@ -89,9 +92,9 @@ RigMate 是 PC 装机与升级决策的 Agent 工作台。视觉基调：**明�
 ## 4. Layout
 
 ### 三栏工作台（≥1200px）
-- **左导航 220px**：`--wb-chrome` 底（第二中性承载侧栏，v4）右侧发丝线；Logo + 副标题置顶；导航项 40px 高、44px 命中目标。
-- **签名物（v4，每屏一个被记住的对象）**：首页=composer；方案会话=事件时间线+方案卡；我的方案=台账表；高级 DIY=清单+兼容诊断。构图围绕签名物组织，其余让位。
-- **主区自适应**：页面内容面板化，面板间距 16px；面板内边距 20-24px。
+- **左导航 232px**：深色石墨 `--wb-chrome` 品牌表面；Logo + 副标题置顶；导航项 40px 高、44px 命中目标；active = `chrome-active` 底 + 橙图标 + 左缘短竖线。
+- **签名物（每屏一个被记住的对象）**：首页=composer；方案会话=事件时间线+方案卡；我的方案=台账表；高级 DIY=清单+兼容诊断。构图围绕签名物组织，其余让位。
+- **主区自适应**：页面内容面板化，面板间距 16-18px；面板内边距 18-24px。
 - **右上下文栏 340px**：顶部为语义标题「核验台」；内容按 四阶段轨道 + VerificationDesk（核验台）→ 处理记录（折叠）→ 需求摘要 排列；DIY 页下半为诊断，方案页下半为需求摘要 + 待确认。DOM 顺序主内容先于上下文栏，读屏与窄屏单列时主任务优先。
 
 ### 顶部工作栏
@@ -104,9 +107,9 @@ RigMate 是 PC 装机与升级决策的 Agent 工作台。视觉基调：**明�
 
 ## 5. Shapes & Elevation
 
-- **圆角按嵌套深度衰减（v2）**：第一层可见圆角容器 12px（面板 `--wb-radius-panel`）→ 内嵌控件 8px（`--wb-radius-control`）→ 再嵌套一层（菜单项、内层 chip）6px（`--wb-radius-nested`）→ 胶囊/圆点 999px。16px 以上圆角**白名单制**：仅首页 composer 外壳可用；"到处大圆角"是违例。
-- **阴影**：默认无；悬浮面板 `0 1px 2px rgba(16,24,40,0.05)`；浮层（下拉/tooltip，如引入）用 `--wb-shadow-overlay`，Toast 独享最强档。**背景分层比阴影强度更重要**——层级优先用 canvas/surface/subtle 三层底色表达。
-- **发丝线优先**：结构关系用 1px `#e5e7eb` 表达，阴影只给"浮在画布上"的面板。
+- **圆角按嵌套深度衰减（v5 上调）**：第一层可见圆角容器 14px（面板 `--wb-radius-panel`）→ 内嵌控件 10px（`--wb-radius-control`）→ 再嵌套一层（菜单项、内层 chip）8px（`--wb-radius-nested`）→ 胶囊/圆点 999px。16px 以上圆角**白名单制**：仅首页 composer 外壳可用；"到处大圆角"是违例。
+- **阴影（v5 柔化分层）**：浮面 `--wb-shadow-panel`（2 层轻柔阴影）；重点浮起用 `--wb-shadow-raised`；浮层/吸底输入框用 `--wb-shadow-overlay`。**背景分层比阴影强度更重要**——层级优先用 canvas/surface/subtle 三层底色表达。
+- **发丝线优先**：结构关系用 1px `#e8e5e0` 表达，阴影只给"浮在画布上"的面板。
 
 ## 6. Components
 
@@ -117,10 +120,10 @@ RigMate 是 PC 装机与升级决策的 Agent 工作台。视觉基调：**明�
 - 常用映射：提交/前进 `ArrowRight`、次级前进 `ChevronRight`、展开 `ChevronDown`、通过 `Check`、阻断/警示 `AlertTriangle`、关闭/清除 `X`、重试 `RefreshCw`、检索 `Search`。
 
 ### BrandSidebar（左导航）
-Logo（26px 橙底圆角方块 + 白 "R"，与 icon.svg 同源）+ "RigMate" + 副标题"PC 装机决策工作台"（与 metadata 品牌名一致）。导航图标用 lucide（16px，strokeWidth 1.75）。导航为**主入口 + 数据运营分组**结构（v3）：
+Logo（30px 橙底圆角方块 + 白 "R"，与 icon.svg 同源）+ "RigMate" + 副标题"PC 装机决策工作台"（与 metadata 品牌名一致）。导航图标用 lucide（16px，strokeWidth 1.75）。深色石墨表面（`--wb-chrome`），文字用 `--wb-chrome-text` 系列。导航为**主入口 + 数据运营分组**结构（v3）：
 - 主导航（aria-label="主导航"）：**开始配置、我的方案、硬件资料、高级 DIY**（`/`、`/projects`、`/hardware`、`/diy`）。归属规则：`/design` 与 `/design/[id]` 归属"我的方案"active（AI 会话是其页签）；`/builds/*`（报告）归属"高级 DIY"active。
 - 数据运营分组（aria-label="数据运营"，分隔线 + caption）：**证据台账、审核台、运行诊断**（`/evidence`、`/review`、`/diagnostics`）——面向自己的数据工具，与消费者功能隔离；审核台必须有直达入口。
-任何已有路径均可到达。当前项：浅橙底 `--wb-accent-soft`、橙图标、右侧 3px 短竖线；非当前项灰字，悬停 Ink。禁止用 CSS 隐藏重复链接；导航 aria-label 与链接名称唯一。
+任何已有路径均可到达。当前项：`chrome-active` 底 + 橙图标 + 左缘 3px 短竖线；非当前项浅灰字，悬停提亮。禁止用 CSS 隐藏重复链接；导航 aria-label 与链接名称唯一。
 
 ### 6.1 统一状态词汇表（v3，实现：`src/ui/status-vocabulary.ts`）
 方案会话（design request）四态，全站唯一：**生成中 / 待补充 / 待确认 / 已接受**（acceptedBuildId 非空时强制"已接受"）。禁止同义改写（历史违例：「待补充目标」「已生成正式方案」）。
@@ -157,7 +160,7 @@ Logo（26px 橙底圆角方块 + 白 "R"，与 icon.svg 同源）+ "RigMate" + �
 按 **阻断 → 待补充 → 通过** 固定排序的卡片列表：状态徽章 + 结论标题 + 依据（折叠）+ 建议（橙色箭头引导动作）。通过项在存在问题时折叠为一行；全通过时照常展开。
 
 ### 按钮
-- **Primary**：橙底白字，8px 圆角，13px/600，padding 9px 18px；hover `#e14e12`。
+- **Primary**：橙底白字，10px 圆角，13px/600，padding 8px 16px；hover `#e04a0f`，柔橙阴影 `0 2px 6px rgba(244,88,28,.25)`。
 - **Secondary**：白底灰边（hairline-strong）Ink 字；hover 边框转橙。
 - **Ghost/Text**：无边框，用于行内操作（改/删仍需就近确认）。
 - 同屏主按钮唯一；破坏性动作红色文字 + 两步确认。

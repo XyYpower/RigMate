@@ -34,11 +34,11 @@ export default function Home() {
       {/* 紧凑状态带（hallmark v4）：签名物清单的状态一目一行 */}
       <section className="titleline diy-statusline">
         <div className="titleline-main">
-          <h2>{build ? build.name : "高级 DIY"}</h2>
+          <h2>{build ? build.name : "开始你的 DIY 清单"}</h2>
           <p className="titleline-sub">
             {build
-              ? `${build.useCase ?? "未设置"} · 更新于 ${formatTime(build.updatedAt)}`
-              : "还没有项目，在上方新建即可开始"}
+              ? `${build.useCase ?? "未设置用途"} · 更新于 ${formatTime(build.updatedAt)}`
+              : "新建项目，逐项选件，右侧实时检查兼容性"}
           </p>
           {build && findings.length > 0 && (
             <span className="diy-autocheck-badge"><i aria-hidden />自动检查已开启</span>
