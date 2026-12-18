@@ -122,7 +122,7 @@ export async function orchestrateDesignGeneration(input: {
   const attempts = [input.attempt];
   // 过程文案会原样进时间线：只说用户听得懂的话，内部术语与原始报错不进 message
   runState.advance("目标已接收。");
-  runState.advance("开始检索目录。");
+  runState.advance("目标已整理成预算、用途与偏好。");
   let compatibilityToolRuleIds: string[] = [];
 
   try {

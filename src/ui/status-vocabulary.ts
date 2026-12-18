@@ -15,3 +15,17 @@ export const SESSION_STATUS_LABELS: Record<string, string> = {
 export function sessionStatusLabel(status: string, acceptedBuildId: string | null): string {
   return acceptedBuildId ? "已接受" : SESSION_STATUS_LABELS[status] ?? status;
 }
+
+/**
+ * 会话页头部状态词（DESIGN.md v5.1）：运行中固定「生成中」；运行结束后按请求状态取词。
+ * 不再出现"已完成"这类词表外的词——待确认 / 待补充 / 已接受才说明现在轮到谁。
+ */
+export function sessionHeadlineStatus(
+  runStatus: "idle" | "running" | "completed",
+  request: { status: string } | null,
+  acceptedBuildId: string | null,
+): string {
+  if (runStatus === "running") return "生成中";
+  if (!request) return "";
+  return sessionStatusLabel(request.status, acceptedBuildId);
+}

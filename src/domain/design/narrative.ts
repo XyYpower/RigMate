@@ -31,13 +31,22 @@ function itemName(item: DesignProposal["items"][number] | undefined): string | n
   return item ? item.displayName ?? item.label : null;
 }
 
+/** 外观词与约束词由同一批关键词解析而来（「安静」同时进了外观与约束）：复述时只说一次 */
+const CONSTRAINT_COVERED_BY_APPEARANCE: Record<string, RegExp> = {
+  低噪音: /安静|静音|噪音/,
+};
+
 /** 目标已理解：把用户的话复述成一句可以核对的话 */
 export function narrateGoal(intent: NarrativeIntent): string {
   const facts: string[] = [];
   if (intent.budgetCents !== null) facts.push(`预算 ${formatYuan(intent.budgetCents)} 元`);
   if (intent.useCases.length > 0) facts.push(`用途是${joinPhrases(intent.useCases)}`);
   if (intent.appearance.length > 0) facts.push(`希望${joinPhrases(intent.appearance)}`);
-  if (intent.constraints.length > 0) facts.push(`另外${intent.constraints.join("、")}`);
+  const constraints = intent.constraints.filter(
+    (constraint) =>
+      !intent.appearance.some((term) => CONSTRAINT_COVERED_BY_APPEARANCE[term]?.test(constraint)),
+  );
+  if (constraints.length > 0) facts.push(`另外${constraints.join("、")}`);
   const existing =
     intent.existingParts.length > 0 ? `已有的${joinPhrases(intent.existingParts)}会沿用，不重复配置。` : "";
   const head = facts.length > 0 ? `明白：${facts.join("，")}。` : "明白。";

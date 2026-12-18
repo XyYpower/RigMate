@@ -17,16 +17,26 @@ test("会话时间线：生成事件折叠成流，方案卡可接受进入 DIY"
   await page.goto(`/design/${designId}`);
   await page.waitForLoadState("domcontentloaded");
 
-  // 用户消息在最前；逐类目检索折叠成一行分组摘要（8 类），兼容检查独立成块
+  // 对话式会话：助手先复述目标与预算打法（模型零参与的模板叙述）
   await expect(page.locator(".session-user-text").first()).toContainText("2 万预算");
+  await expect(page.getByTestId("session-assistant-text").first()).toContainText("预算 20,000 元");
+  await expect(page.getByTestId("session-assistant-text").filter({ hasText: "我核验了" })).toHaveCount(1);
   const card = page.locator(".session-proposal-card");
   await expect(card).toBeVisible();
+  // 运行结束后「过程」默认折叠；展开后逐类目检索折叠成一行分组摘要（8 类）
+  const steps = page.getByTestId("session-steps").first();
+  await expect(steps.locator(":scope > summary")).toContainText(/过程 · \d+ 步/);
+  await steps.locator(":scope > summary").click();
   const catalogGroup = page.locator(".session-tool").filter({ hasText: "检索目录" }).first();
+  await expect(catalogGroup).toBeVisible();
   await expect(catalogGroup.locator(".session-tool-summary")).toContainText("8 类");
   await expect(catalogGroup.locator(".session-tool-summary")).toContainText(/命中 \d+ 个候选/);
-  // 兼容结论保留在核验清单相位行（工具块与相位同文案时去重）；机械相位不进用户时间线
+  // 兼容结论保留在核验清单相位行；机械相位与内部术语不进用户时间线
   await expect(page.locator(".session-timeline")).toContainText("核验清单");
   await expect(page.locator(".session-timeline")).not.toContainText("安全筛查");
+  await expect(page.locator(".session-timeline")).not.toContainText("质量门");
+  // 状态词来自统一词表：方案待用户确认
+  await expect(page.getByTestId("session-run-status")).toHaveText("待确认");
 
   // 方案卡：标题 / 版本 / 预算标尺 / 配件行 / 动作
   await expect(card.locator(".session-proposal-version")).toContainText("方案 v1");
@@ -44,7 +54,12 @@ test("会话时间线：信息不足时给出追问卡片与补充入口", async
   await page.waitForLoadState("domcontentloaded");
 
   await expect(page.locator(".session-question-text").first()).toContainText(/用途/);
-  await expect(page.locator(".session-needs-input")).toBeVisible();
+  // 追问只在时间线的追问卡里出现一次：没有页面级横幅，入口按钮就挂在卡上
+  await expect(page.locator(".session-question-text")).toHaveCount(1);
+  await expect(page.locator(".session-needs-input")).toHaveCount(0);
+  await expect(page.getByTestId("session-run-status")).toHaveText("待补充");
+  await page.getByRole("button", { name: "补充目标" }).click();
+  await expect(page.getByRole("textbox", { name: "补充你的装机目标" })).toBeFocused();
 });
 
 test("会话时间线：追问后在会话页补充目标即可开始生成（P3）", async ({ page }) => {
@@ -86,8 +101,12 @@ test("会话时间线：修订输入提交后续流生成第 2 版方案卡", as
   // 第 2 轮 divider 出现 + 新方案卡 v2（预算跌破档位线）
   await expect(page.locator(".session-run-divider").filter({ hasText: "第 2 轮" })).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".session-proposal-version").filter({ hasText: "方案 v2" })).toBeVisible({ timeout: 20_000 });
-  // 修订指令作为用户消息进入时间线
+  // 修订指令作为用户消息进入时间线；助手先复述这次调整，再说新版本的核验结论
   await expect(page.locator(".session-user-text").filter({ hasText: "预算压到 4000" })).toBeVisible();
+  await expect(page.getByTestId("session-assistant-text").filter({ hasText: "预算调整为 4,000 元" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByTestId("session-run-status")).toHaveText("待确认", { timeout: 20_000 });
 });
 
 test("会话时间线：方案卡可跳转完整工作台", async ({ page }) => {

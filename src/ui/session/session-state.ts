@@ -183,6 +183,56 @@ export function applyEnvelope(state: SessionState, envelope: RigEnvelope): Sessi
   };
 }
 
+/** 助手发言与结果卡的条目种类（按事件顺序出现在轮次正文里） */
+const SPOKEN_KINDS: ReadonlySet<TimelineItem["kind"]> = new Set(["message", "question", "answer", "proposal", "advice"]);
+/** 过程行的条目种类（折叠进每轮的「过程」） */
+const STEP_KINDS: ReadonlySet<TimelineItem["kind"]> = new Set(["phase", "tool", "anomaly"]);
+
+/**
+ * 会话轮次（对话式会话）：用户每发一句话（首次目标 / 修订 / 补充）开启一轮，
+ * 轮内分「助手发言与结果卡」和「过程行」两组，顺序都保持事件顺序。
+ * 没有用户消息的收尾事件（接受方案、后台建议）归入上一轮。
+ */
+export type SessionTurn = {
+  /** 第几轮（从 1 起） */
+  index: number;
+  /** 开启这轮的条目 seq（React key） */
+  key: number;
+  user: Extract<TimelineItem, { kind: "user" }> | null;
+  /** 这轮的时间：取用户消息的时间（轮次分隔行只显示这一个时间戳） */
+  at: string;
+  spoken: TimelineItem[];
+  steps: TimelineItem[];
+  /** 这轮的 run 尚未结束——只有最后一轮可能为 true */
+  running: boolean;
+};
+
+/** 时间线 → 轮次（纯投影）：run_started 只决定过轮次计数，不进任何分组 */
+export function toTurns(items: readonly TimelineItem[], runStatus: SessionRunStatus): SessionTurn[] {
+  const turns: SessionTurn[] = [];
+  let current: SessionTurn | null = null;
+  for (const item of items) {
+    if (item.kind === "user" || current === null) {
+      current = {
+        index: turns.length + 1,
+        key: item.seq,
+        user: item.kind === "user" ? item : null,
+        at: item.at,
+        spoken: [],
+        steps: [],
+        running: false,
+      };
+      turns.push(current);
+    }
+    if (item.kind === "run_started") continue;
+    if (SPOKEN_KINDS.has(item.kind)) current.spoken.push(item);
+    else if (STEP_KINDS.has(item.kind)) current.steps.push(item);
+  }
+  const last = turns[turns.length - 1];
+  if (last && runStatus === "running") last.running = true;
+  return turns;
+}
+
 export type SessionSnapshot = {
   /** GET /api/design/[id] 的 result（生成进行中为 null：run 尚未落库） */
   result: DesignResult | null;

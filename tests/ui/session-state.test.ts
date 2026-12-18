@@ -4,8 +4,10 @@ import {
   applyEnvelope,
   hydrateSnapshot,
   initialSessionState,
+  toTurns,
   type SessionSnapshot,
 } from "@/ui/session/session-state";
+import { sessionHeadlineStatus } from "@/ui/status-vocabulary";
 import { anomalyTextOfItem, failureTextOf, toolMetaOf, toolSummaryOf } from "@/ui/session/tool-renderers";
 import { STEP_FAILURE_TEXT } from "@/domain/design/narrative";
 
@@ -200,6 +202,86 @@ describe("失败与异常的用户说法（tool-renderers）", () => {
     expect(anomalyTextOfItem({ kind: "anomaly", seq: 1, message: "旧事件文案", at: "t" })).toBe("旧事件文案");
     expect(toolMetaOf("generate_reference_prices").label).toBe("参考价估算");
     expect(toolMetaOf("generate_advice").label).toBe("经验建议");
+  });
+});
+
+describe("会话轮次（toTurns，对话式会话）", () => {
+  const tool = {
+    type: "tool_call" as const,
+    runId: RUN_ID,
+    tool: "searchCatalog",
+    state: "done" as const,
+    detail: "主板：命中 8 个候选。",
+    resultIds: ["mb-1"],
+    startedAt: "t",
+    finishedAt: "t",
+  };
+
+  it("按用户消息分轮：助手发言与结果卡、过程行各成一组，run_started 不进任何分组", () => {
+    const state = replay([
+      { type: "user_message", runId: RUN_ID, text: "2 万预算，玩游戏" },
+      { type: "run_started", runId: RUN_ID, model: "rule-engine", promptVersion: "selection-v2" },
+      { type: "message", runId: RUN_ID, text: "明白：预算 20,000 元。" },
+      tool,
+      { type: "phase", runId: RUN_ID, phase: "validated", message: "兼容性核验完成。" },
+      { type: "proposal", runId: RUN_ID, proposalId: "p1", version: 1, title: "方案" },
+      { type: "run_completed", runId: RUN_ID, status: "ok" },
+      { type: "user_message", runId: RUN_ID, text: "预算压到 4000" },
+      { type: "run_started", runId: RUN_ID, model: "rule-engine", promptVersion: "selection-v2" },
+      { type: "message", runId: RUN_ID, text: "好的，预算调整为 4,000 元，我按这个重新搭配。" },
+    ]);
+    const turns = toTurns(state.timeline, "running");
+    expect(turns.map((turn) => turn.index)).toEqual([1, 2]);
+    expect(turns[0]!.user?.text).toBe("2 万预算，玩游戏");
+    expect(turns[0]!.spoken.map((item) => item.kind)).toEqual(["message", "proposal"]);
+    expect(turns[0]!.steps.map((item) => item.kind)).toEqual(["tool", "phase"]);
+    expect(turns[0]!.running).toBe(false);
+    expect(turns[1]!.running).toBe(true);
+    expect(turns[1]!.spoken.map((item) => item.kind)).toEqual(["message"]);
+    // 运行结束后最后一轮不再标记进行中
+    expect(toTurns(state.timeline, "completed")[1]!.running).toBe(false);
+  });
+
+  it("没有用户消息的收尾事件（接受方案 / 后台建议）归入上一轮", () => {
+    const state = replay([
+      { type: "user_message", runId: RUN_ID, text: "2 万预算" },
+      { type: "run_completed", runId: RUN_ID, status: "ok" },
+      {
+        type: "advice",
+        runId: RUN_ID,
+        proposalId: "p1",
+        advice: [
+          { kind: "experience_advice", category: "cooler", title: "散热", detail: "这个功耗风冷足够", requiresVerification: false },
+        ],
+      },
+    ]);
+    const turns = toTurns(state.timeline, "completed");
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.spoken.map((item) => item.kind)).toEqual(["advice"]);
+  });
+
+  it("历史会话（没有 message 事件）：轮次只有用户气泡、结果卡与过程，不补造助手发言", () => {
+    const turns = toTurns(
+      replay([
+        { type: "user_message", runId: RUN_ID, text: "2 万预算" },
+        { type: "run_started", runId: RUN_ID, model: "glm-5.3", promptVersion: "selection-v1" },
+        tool,
+        { type: "proposal", runId: RUN_ID, proposalId: "p1", version: 1, title: "方案" },
+      ]).timeline,
+      "completed",
+    );
+    expect(turns[0]!.spoken.map((item) => item.kind)).toEqual(["proposal"]);
+    expect(turns[0]!.steps).toHaveLength(1);
+  });
+});
+
+describe("会话头部状态词（统一词表）", () => {
+  it("运行中固定「生成中」；结束后按请求状态取词，不出现词表外的词", () => {
+    expect(sessionHeadlineStatus("running", { status: "generating" }, null)).toBe("生成中");
+    expect(sessionHeadlineStatus("completed", { status: "ready_to_review" }, null)).toBe("待确认");
+    expect(sessionHeadlineStatus("completed", { status: "needs_input" }, null)).toBe("待补充");
+    expect(sessionHeadlineStatus("completed", { status: "ready_to_review" }, "build-1")).toBe("已接受");
+    expect(sessionHeadlineStatus("idle", null, null)).toBe("");
   });
 });
 

@@ -6,6 +6,7 @@ import { FormEvent, useRef, useState } from "react";
 import { useDesignSession } from "./use-design-session";
 import { SessionTimeline } from "./session-timeline";
 import { ProposalCard } from "./proposal-card";
+import { sessionHeadlineStatus } from "@/ui/status-vocabulary";
 
 /**
  * 会话视图（agent-ui-design §5.3，P2/P3）：/design/[id] 的默认形态。
@@ -67,16 +68,23 @@ export function DesignSessionView({ requestId }: { requestId: string }) {
   }
 
   const headerTitle = latestProposal ? latestProposal.title : "新的方案会话";
+  // 需要用户补充目标：追问卡已在时间线里，入口按钮就挂在那张卡上
   const needsInput = state.question !== null && latestProposal === null;
+  const statusText = sessionHeadlineStatus(state.runStatus, state.request, latestProposal?.acceptedBuildId ?? null);
 
   return (
     <main className="session-page">
       <header className="session-header">
         <div className="session-header-main">
           <h1>{headerTitle}</h1>
-          <span className={`session-run-status ${state.runStatus}`}>
-            {state.runStatus === "running" ? "生成中" : state.runStatus === "completed" ? "已完成" : ""}
-          </span>
+          {statusText && (
+            <span
+              className={`session-run-status status-${state.runStatus === "running" ? "generating" : state.request?.status ?? "idle"}`}
+              data-testid="session-run-status"
+            >
+              {statusText}
+            </span>
+          )}
         </div>
         <div className="session-header-actions">
           <Link className="button ghost" href="/">新目标</Link>
@@ -95,6 +103,8 @@ export function DesignSessionView({ requestId }: { requestId: string }) {
             accepting={accepting}
             onAccept={(proposal) => void acceptProposal(proposal.id)}
             workbenchHref={workbenchHref}
+            onRequestInput={needsInput ? () => composerInputRef.current?.focus() : undefined}
+            followNewTurns={submittingRevision}
           />
         </div>
         {state.proposals.length > 0 && (
@@ -113,19 +123,6 @@ export function DesignSessionView({ requestId }: { requestId: string }) {
           </aside>
         )}
       </div>
-
-      {needsInput && (
-        <div className="session-needs-input wb-panel">
-          <p>{state.question}</p>
-          <button
-            className="button primary"
-            type="button"
-            onClick={() => composerInputRef.current?.focus()}
-          >
-            补充目标
-          </button>
-        </div>
-      )}
 
       <form className="session-composer wb-panel" onSubmit={(event) => void submitRevisionForm(event)}>
         <label className="sr-only" htmlFor="session-revision-input">

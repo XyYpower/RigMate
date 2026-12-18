@@ -128,11 +128,10 @@ export function useDesignSession(requestId: string) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ instruction }),
         });
-        const data = (await response.json()) as { result?: { run: { events: Array<{ type: string; message: string }> } }; error?: string };
+        const data = (await response.json()) as { error?: string };
         if (!response.ok) throw new Error(data.error ?? "调整失败，请重试。");
+        // 追问已在时间线的追问卡里呈现（同一信息只说一遍）：这里只补齐快照，不回显到输入框下方
         await bootstrap();
-        const question = data.result?.run.events.find((item) => item.type === "question");
-        setRevisionMessage(question ? question.message : null);
         return true;
       } catch (error) {
         setRevisionMessage(error instanceof Error ? error.message : "调整失败，请重试。");

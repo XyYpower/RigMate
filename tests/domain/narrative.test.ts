@@ -70,6 +70,12 @@ describe("narrateGoal：复述目标", () => {
     expect(text).not.toContain("预算");
     expect(text).toContain("我现在开始搭配");
   });
+
+  it("外观与约束表达同一件事（「安静」）时只说一次", () => {
+    const text = narrateGoal(intent({ appearance: ["低噪音"], constraints: ["优先安静"] }));
+    expect(text).toContain("希望低噪音");
+    expect(text).not.toContain("优先安静");
+  });
 });
 
 describe("narrateBudgetPlan：预算怎么落地", () => {

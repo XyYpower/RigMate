@@ -33,62 +33,84 @@
 }
 .session-header-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .session-header-main h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 状态词来自统一词表（DESIGN.md §6.1）：生成中=强调色，待补充=琥珀，待确认=中性，已接受=绿 */
 .session-run-status {
   flex: none; font-size: var(--wb-text-xs); font-weight: 700; padding: 3px 9px; border-radius: 999px;
   background: var(--wb-unknown-soft); color: var(--wb-ink-muted);
 }
-.session-run-status.running { background: var(--wb-accent-soft); color: var(--wb-accent); }
-.session-run-status.completed { background: var(--wb-pass-soft); color: var(--wb-pass); }
+.session-run-status.status-generating { background: var(--wb-accent-soft); color: var(--wb-accent); }
+.session-run-status.status-needs_input { background: var(--wb-warn-soft); color: var(--wb-warn); }
+.session-run-status.status-ready_to_review { background: var(--wb-unknown-soft); color: var(--wb-ink); }
+.session-run-status.status-accepted { background: var(--wb-pass-soft); color: var(--wb-pass); }
 .session-header-actions { display: flex; gap: 8px; flex: none; }
 
-/* ---------- 时间线 ---------- */
+/* ---------- 时间线：按轮分组的对话（v5.1） ---------- */
 .session-stream { padding: 20px 22px 14px; }
-.session-timeline { list-style: none; margin: 0; padding: 0; position: relative; }
-.session-item {
-  display: grid; grid-template-columns: 42px 18px minmax(0, 1fr); gap: 0 6px;
-  padding: 4px 0; align-items: start;
+.session-timeline { list-style: none; margin: 0; padding: 0; }
+.session-turn { padding: 0 0 20px; }
+.session-turn:last-child { padding-bottom: 4px; }
+.session-run-divider {
+  display: flex; align-items: baseline; gap: 10px;
+  margin: 0; font-size: var(--wb-text-xs); font-weight: 700; color: var(--wb-ink-faint);
+  border-top: 1px solid var(--wb-hairline); padding-top: 12px; letter-spacing: 0.04em;
 }
-.session-item-time {
-  font-size: var(--wb-text-xs); color: var(--wb-ink-faint); text-align: right;
-  padding-top: 5px; font-variant-numeric: tabular-nums; opacity: 0.8;
-}
-.session-item-mark {
-  width: 6px; height: 6px; border-radius: 50%;
-  background: var(--wb-hairline-strong); justify-self: center; margin-top: 7px;
-  position: relative; z-index: 1;
-  box-shadow: 0 0 0 4px var(--wb-surface);
-}
-.session-item-body { min-width: 0; padding-bottom: 10px; }
+.session-turn:first-child .session-run-divider { border-top: 0; padding-top: 0; }
+.session-turn-time { font-weight: 500; letter-spacing: 0; }
+.session-turn-body { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 
-.session-item-user .session-item-mark { background: var(--wb-graphite); }
+/* 用户气泡靠右；助手发言是左侧强调竖线 + 正文，两者在形态上就分得开 */
 .session-user-text {
-  margin: 0; padding: 10px 14px;
+  margin: 12px 0 0 auto; max-width: 85%; width: fit-content;
+  padding: 10px 14px;
   background: var(--wb-surface-subtle); border: 1px solid var(--wb-hairline);
-  border-radius: 12px 12px 12px 3px; font-weight: 600; line-height: 1.65;
+  border-radius: 12px 12px 3px 12px; font-weight: 600; line-height: 1.65;
 }
+.session-assistant { padding-left: 12px; border-left: 2px solid var(--wb-accent); }
+.session-assistant-label {
+  display: block; margin-bottom: 4px;
+  font-size: var(--wb-text-xs); font-weight: 700; color: var(--wb-ink-faint); letter-spacing: 0.04em;
+}
+.session-assistant-text {
+  margin: 0; font-size: var(--wb-text-base); line-height: 1.7; color: var(--wb-ink);
+}
+.session-assistant-text + .session-assistant-text { margin-top: 6px; }
 
-.session-item-phase .session-item-mark { background: var(--wb-alu); }
 .session-phase-text { margin: 0; color: var(--wb-ink-muted); font-size: var(--wb-text-sm); padding: 2px 0; }
 .session-phase-label {
   display: inline-block; font-weight: 700; color: var(--wb-ink);
   margin-right: 7px; font-size: var(--wb-text-sm);
 }
 
-.session-item-running .session-item-mark { background: var(--wb-accent); animation: session-pulse 1.2s ease-in-out infinite; }
-.session-running-hint { color: var(--wb-accent); font-size: var(--wb-text-sm); font-weight: 600; }
+.session-running-hint {
+  display: flex; align-items: center; gap: 8px; margin: 0;
+  color: var(--wb-accent); font-size: var(--wb-text-sm); font-weight: 600;
+}
+.session-running-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--wb-accent);
+  animation: session-pulse 1.2s ease-in-out infinite;
+}
 @keyframes session-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
 
-.session-run-divider {
-  margin: 8px 0 4px; font-size: var(--wb-text-xs); font-weight: 700; color: var(--wb-ink-faint);
-  border-top: 1px solid var(--wb-hairline); padding-top: 12px; letter-spacing: 0.04em;
+/* ---------- 过程折叠：运行中展开（看得到进度），结束后收起 ---------- */
+.session-steps { border: 1px solid transparent; border-radius: var(--wb-radius-control); }
+.session-steps[open] { border-color: var(--wb-hairline); background: var(--wb-surface-subtle); }
+.session-steps > summary {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; cursor: pointer; list-style: none; font-size: var(--wb-text-sm);
+  border-radius: var(--wb-radius-control); min-height: 30px;
+  color: var(--wb-ink-muted);
 }
-.session-item:first-child .session-run-divider { border-top: 0; padding-top: 0; }
+.session-steps > summary::-webkit-details-marker { display: none; }
+.session-steps > summary:hover { background: var(--wb-hover); }
+.session-steps-label { font-weight: 600; }
+.session-steps-body { display: flex; flex-direction: column; gap: 2px; padding: 0 6px 6px; }
+/* 方案卡位置提示随布局切换：宽屏在右栏，窄屏排在时间线之前 */
+.session-pointer-narrow { display: none; }
 
 /* ---------- 工具摘要行：闭合=裸行，展开=轻容器 ---------- */
-.session-item-tool .session-item-mark { background: var(--wb-slate); }
 .session-tool { border: 1px solid transparent; border-radius: var(--wb-radius-control); }
 .session-tool[open] { border-color: var(--wb-hairline); background: var(--wb-surface-subtle); }
 .session-tool summary {
@@ -129,17 +151,22 @@
 .session-tool-lines li { font-size: var(--wb-text-xs); color: var(--wb-ink-muted); line-height: 1.6; }
 
 /* ---------- 异常 / 追问 ---------- */
-.session-item-anomaly .session-item-mark { background: var(--wb-warn); }
-.session-anomaly-text { margin: 0; color: var(--wb-warn); font-size: var(--wb-text-sm); }
+.session-anomaly-text { margin: 0; color: var(--wb-warn); font-size: var(--wb-text-sm); padding: 2px 0; }
 .session-anomaly-fallback { display: block; color: var(--wb-ink-faint); font-size: var(--wb-text-xs); }
 
-.session-item-question .session-item-mark { background: var(--wb-warn); }
-.session-item-answer .session-item-mark { background: var(--wb-accent); }
-.session-question-text {
-  margin: 0; padding: 12px 14px;
+/* 追问卡：时间线里唯一的追问呈现，入口按钮就在卡上（不再重复页面级横幅） */
+.session-question {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 12px 14px;
   background: var(--wb-warn-soft); border: 1px solid color-mix(in srgb, var(--wb-warn) 45%, transparent);
-  border-radius: var(--wb-radius-control); color: var(--wb-ink); font-weight: 600; line-height: 1.6;
+  border-radius: 12px 12px 12px 3px;
 }
+.session-question-text { margin: 0; color: var(--wb-ink); font-weight: 600; line-height: 1.6; }
+.session-question .button { flex: none; }
+/* 方案卡右上角的版本号不参与标题的换行 */
+.session-proposal-version { white-space: nowrap; }
+/* 轮次被滚动到视口顶部时留一点呼吸空间 */
+.session-turn { scroll-margin-top: 12px; }
 
 /* ---------- 结构化回答卡：内容来自方案事实 ---------- */
 .session-answer {
@@ -158,19 +185,6 @@
 .session-answer-actions {
   margin: 10px 0 0; padding-top: 9px; border-top: 1px solid var(--wb-hairline);
   font-size: var(--wb-text-sm); color: var(--wb-ink-muted);
-}
-
-/* ---------- 助手发言（message 事件）：对话气泡，与过程行（相位/工具）分开 ---------- */
-.session-item-message .session-item-mark { background: var(--wb-accent); }
-.session-assistant-label {
-  display: block; margin-bottom: 5px;
-  font-size: var(--wb-text-xs); font-weight: 700; color: var(--wb-ink-faint); letter-spacing: 0.04em;
-}
-.session-assistant-text {
-  margin: 0; padding: 10px 14px;
-  background: var(--wb-surface); border: 1px solid var(--wb-hairline);
-  border-radius: 12px 12px 3px 12px;
-  font-size: var(--wb-text-base); line-height: 1.7; color: var(--wb-ink);
 }
 
 /* ---------- 方案卡 ---------- */
@@ -260,13 +274,7 @@
 .experience-advice-queued { flex: none; font-size: var(--wb-text-xs); color: var(--wb-ink-faint); }
 .experience-advice-queue-error { font-size: var(--wb-text-xs); color: var(--wb-block); }
 
-/* ---------- 追问态 / 常驻输入框 ---------- */
-.session-needs-input {
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  border-color: color-mix(in srgb, var(--wb-warn) 55%, transparent);
-  background: var(--wb-warn-soft);
-}
-.session-needs-input p { margin: 0; font-weight: 600; }
+/* ---------- 常驻输入框 ---------- */
 .session-composer {
   position: sticky; bottom: 14px; z-index: 10;
   display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
@@ -334,12 +342,20 @@
 .diagnostics-tools { font-size: var(--wb-text-xs); color: var(--wb-ink-muted); }
 .session-advice-note { margin: 0; font-size: var(--wb-text-sm); color: var(--wb-ink-muted); }
 
+/* 窄屏结果优先：方案卡排到时间线之前（DOM 顺序不变），指针行同步改口 */
+@media (max-width: 1199px) {
+  .session-columns:has(.session-rail) .session-rail { order: -1; }
+  .session-pointer-wide { display: none; }
+  .session-pointer-narrow { display: inline; }
+}
+
 @media (max-width: 720px) {
   .session-page { width: min(100% - 24px, 680px); padding-top: 14px; }
   .session-header { align-items: flex-start; flex-wrap: wrap; }
   .session-stream { padding: 14px 12px 10px; }
-  .session-item { grid-template-columns: 14px minmax(0, 1fr); gap: 0 8px; }
-  .session-item-time { display: none; }
+  .session-user-text { max-width: 92%; }
+  /* 窄屏追问卡：文字与按钮上下排，按钮整行可点 */
+  .session-question { flex-direction: column; align-items: stretch; }
   .session-proposal-card { padding: 16px; }
   .session-proposal-parts li { grid-template-columns: 52px minmax(0, 1fr); }
   .session-part-price { grid-column: 2; }

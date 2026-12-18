@@ -26,8 +26,15 @@ describe("目标意图解析", () => {
     expect(intent.budgetCents).toBe(2_000_000);
     expect(intent.useCases).toEqual(["视频剪辑", "游戏"]);
     expect(intent.appearance).toEqual(["白色", "海景房"]);
-    expect(designTitle(intent)).toBe("白色 · 海景房 · 视频剪辑 + 游戏");
+    expect(designTitle(intent)).toBe("白色 · 海景房 · 视频剪辑 + 游戏 · 预算 2 万");
     expect(intentNeedsInput(intent)).toBe(false);
+  });
+
+  it("方案标题带预算短语：万取整或一位小数，万元以下写元", () => {
+    const title = (rawInput: string) => designTitle(parseDesignIntent({ rawInput }));
+    expect(title("预算 1.5 万，玩游戏")).toBe("游戏 · 预算 1.5 万");
+    expect(title("8000 预算，玩游戏")).toBe("游戏 · 预算 8,000 元");
+    expect(title("预算 20000，玩 3A 游戏")).toBe("游戏 · 预算 2 万");
   });
 
   it("预算和用途都缺少时要求最小追问", () => {

@@ -86,10 +86,22 @@ export function parseDesignIntent(input: unknown): StructuredIntent {
   });
 }
 
+/** 预算的简短说法：「预算 2 万」「预算 1.5 万」「预算 8000 元」 */
+export function budgetPhrase(budgetCents: number): string {
+  const yuan = budgetCents / 100;
+  if (yuan >= 10_000) {
+    const wan = Math.round((yuan / 10_000) * 10) / 10;
+    return `预算 ${Number.isInteger(wan) ? wan.toFixed(0) : wan.toFixed(1)} 万`;
+  }
+  return `预算 ${Math.round(yuan).toLocaleString("zh-CN")} 元`;
+}
+
+/** 方案标题：外观 · 用途 · 预算（预算是用户最先记得的条件，进标题让列表与卡片一眼可辨） */
 export function designTitle(intent: StructuredIntent): string {
   const appearance = intent.appearance.slice(0, 2).join(" · ");
   const useCase = intent.useCases.slice(0, 2).join(" + ");
-  return [appearance, useCase].filter(Boolean).join(" · ") || "自定义装机方案";
+  const budget = intent.budgetCents !== null ? budgetPhrase(intent.budgetCents) : "";
+  return [appearance, useCase, budget].filter(Boolean).join(" · ") || "自定义装机方案";
 }
 
 /**
