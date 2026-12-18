@@ -691,14 +691,6 @@ select {
   font-size: var(--wb-text-hero); font-weight: 800; letter-spacing: -0.03em; line-height: 1.25;
   color: var(--wb-ink);
 }
-/* 信任事实行：安静小字，数据驱动 */
-.home-trust {
-  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 20px;
-  margin: 14px 0 0; padding: 0; list-style: none;
-  color: var(--wb-ink-faint); font-size: var(--wb-text-caption); font-weight: 500;
-}
-.home-trust li { display: inline-flex; align-items: center; gap: 6px; }
-.home-trust svg { color: var(--wb-pass); flex: none; }
 
 /* composer 签名物：大卡 + 柔阴影，聚焦时橙色描边微光 */
 .home-composer {
@@ -768,5 +760,4 @@ select {
 @media (max-width: 720px) {
   .home-page { padding-top: 48px; }
   .home-entry h1 { font-size: var(--wb-text-2xl); }
-  .home-trust { gap: 4px 14px; }
 }

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { ArrowRight, Check, ChevronRight } from "lucide-react";
+import { ArrowRight, ChevronRight } from "lucide-react";
+import { formatDateTime } from "@/ui/workbench/format";
 
 type BuildSummary = {
   id: string;
@@ -13,19 +14,12 @@ type BuildSummary = {
   budgetCents: number | null;
 };
 
-function formatTime(value: string): string {
-  return new Date(value).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-}
-
 /** 示例：展示短标签，点击填入完整目标——展示与数据分离，消除重复长句 */
 const GOAL_SUGGESTIONS = [
   { tag: "白色海景房 · 2 万", full: "2 万预算，白色海景房，主要做视频剪辑和玩 3A 游戏" },
   { tag: "2K 游戏 · 安静 · 8 千", full: "8 千预算，主要玩 2K 游戏，想要安静一点" },
   { tag: "代码虚拟机 · 1.5 万", full: "1 万 5 预算，写代码加虚拟机多开，不要灯效" },
 ];
-
-/** 信任事实行（安静小字）：系统能力，不夸大 */
-const TRUST_FACTS = ["已核硬件目录", "兼容规则逐条核验", "价格有据可查"];
 
 /**
  * 首页 = 会话起点（agent-ui）：居中 hero + composer 签名物。
@@ -44,7 +38,12 @@ export default function Home() {
     void fetch("/api/builds").then(async (response) => {
       if (!response.ok) return;
       const data = await response.json();
-      if (!cancelled) setBuilds((data.builds ?? []).slice(0, 4));
+      if (cancelled) return;
+      // 接口不保证顺序（按创建先后返回）：先按更新时间倒序再取前 4 条，才是「最近」的方案
+      const recent: BuildSummary[] = [...(data.builds ?? [])].sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt),
+      );
+      setBuilds(recent.slice(0, 4));
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
@@ -85,14 +84,6 @@ export default function Home() {
         <div className="home-entry">
           <span className="home-brandmark" aria-hidden>R</span>
           <h1>你想配一台什么样的电脑？</h1>
-          <ul className="home-trust" aria-label="系统能力">
-            {TRUST_FACTS.map((fact) => (
-              <li key={fact}>
-                <Check size={13} strokeWidth={2.5} aria-hidden />
-                {fact}
-              </li>
-            ))}
-          </ul>
           <form className="home-composer" onSubmit={(event) => void startDesign(event)}>
             <label className="sr-only" htmlFor="design-goal">描述你的装机目标</label>
             <textarea
@@ -151,7 +142,7 @@ export default function Home() {
                 <li key={build.id}>
                   <Link href={`/diy?project=${build.id}`}>
                     <span>{build.name}</span>
-                    <span className="home-recent-meta">{build.items.length} 件 · {formatTime(build.updatedAt)}</span>
+                    <span className="home-recent-meta">{build.items.length} 件 · {formatDateTime(build.updatedAt)}</span>
                   </Link>
                 </li>
               ))}
