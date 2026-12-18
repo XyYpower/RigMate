@@ -10,6 +10,8 @@ import { CATEGORY_META, type ItemSpec } from "@/ui/category-form";
 import { STATUS_ORDER, toFindingCardModel } from "@/ui/finding-model";
 import { WorkspaceHeader } from "@/ui/workbench/workspace-header";
 import type { WorkspaceStatus } from "@/ui/workbench/types";
+import { buildCategoryLabel } from "@/domain/build/category-labels";
+import { formatDateTime, formatYuanExact } from "@/ui/workbench/format";
 
 type CheckPayload = {
   createdAt: string;
@@ -25,37 +27,11 @@ const STATUS_SECTION_LABEL: Record<string, string> = {
   not_applicable: "不适用",
 };
 
-function formatTime(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function formatYuan(cents: number): string {
-  return `¥${(cents / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
-}
-
 /** 人话规格摘要（复用工作台 CATEGORY_META）；空规格返回空串 */
 function specSummaryOf(category: string, spec: ItemSpec): string {
   const meta = (CATEGORY_META as Record<string, { summary: (s: ItemSpec) => string }>)[category];
   return meta ? meta.summary(spec) : "";
 }
-
-const TYPE_LABELS: Record<string, string> = {
-  cpu: "CPU",
-  motherboard: "主板",
-  gpu: "显卡",
-  ram: "内存",
-  storage: "SSD/HDD",
-  psu: "电源",
-  cooler: "散热器",
-  case: "机箱",
-};
 
 export default function ReportPage() {
   const params = useParams<{ id: string }>();
@@ -165,9 +141,9 @@ export default function ReportPage() {
           <span>用途</span>
           <span>{build.useCase ?? "—"}</span>
           <span>检查时间</span>
-          <span>{check ? formatTime(check.createdAt) : "尚未运行"}</span>
+          <span>{check ? formatDateTime(check.createdAt, { withYear: true }) : "尚未运行"}</span>
           <span>报告生成</span>
-          <span>{formatTime(new Date().toISOString())}</span>
+          <span>{formatDateTime(new Date().toISOString(), { withYear: true })}</span>
           <span>结论状态</span>
           <span>
             {check
@@ -184,16 +160,16 @@ export default function ReportPage() {
           <em>{build.items.length}</em> 配件
         </span>
         <span>
-          已计价 <em>{summary ? formatYuan(summary.pricedTotalCents) : "—"}</em>
+          已计价 <em>{summary ? formatYuanExact(summary.pricedTotalCents) : "—"}</em>
         </span>
         <span>
           未计价 <em>{summary ? summary.unpricedCount : "—"}</em> 件
         </span>
         <span>
-          预算 <em>{build.budgetCents !== null ? formatYuan(build.budgetCents) : "未设置"}</em>
+          预算 <em>{build.budgetCents !== null ? formatYuanExact(build.budgetCents) : "未设置"}</em>
         </span>
         <span>
-          余量 <em>{summary?.differenceCents != null ? formatYuan(summary.differenceCents) : "—"}</em>
+          余量 <em>{summary?.differenceCents != null ? formatYuanExact(summary.differenceCents) : "—"}</em>
         </span>
       </div>
 
@@ -213,7 +189,7 @@ export default function ReportPage() {
               const summary = specSummaryOf(item.category, item.spec);
               return (
                 <tr key={item.id}>
-                  <td>{TYPE_LABELS[item.category] ?? item.category}</td>
+                  <td>{buildCategoryLabel(item.category)}</td>
                   <td>
                     <span title={item.displayNameOriginal ?? item.label}>
                       {item.displayName ?? item.label}
@@ -225,7 +201,7 @@ export default function ReportPage() {
                     )}
                   </td>
                   <td className="num">
-                    {item.priceCents != null ? formatYuan(item.priceCents) : "—"}
+                    {item.priceCents != null ? formatYuanExact(item.priceCents) : "—"}
                   </td>
                 </tr>
               );

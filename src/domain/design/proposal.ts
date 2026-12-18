@@ -12,6 +12,7 @@ import {
   type StructuredIntent,
 } from "@/contracts/design";
 import { designTitle } from "./intent";
+import { BUILD_CATEGORY_LABELS } from "@/domain/build/category-labels";
 import { existingPartCategories } from "./revision";
 
 /**
@@ -33,17 +34,6 @@ const CATEGORY_ORDER: BuildItemCategory[] = [
   "cooler",
   "case",
 ];
-
-const CATEGORY_LABELS: Record<BuildItemCategory, string> = {
-  cpu: "处理器",
-  motherboard: "主板",
-  gpu: "显卡",
-  ram: "内存",
-  storage: "存储",
-  psu: "电源",
-  cooler: "散热器",
-  case: "机箱",
-};
 
 const RATIONALE: Record<BuildItemCategory, string> = {
   cpu: "兼顾剪辑多线程和游戏响应，优先选择高性能桌面处理器。",
@@ -226,8 +216,8 @@ export function generateDesignProposal(input: DesignGenerationInput): DesignGene
   const compatibility = summarizeCompatibility(findings);
   const confirmationItems = picked.filter(({ item }) => item.confirmationRequired);
   const budget = input.intent.budgetCents;
-  const excludedLabels = [...exclude].map((category) => CATEGORY_LABELS[category] ?? category);
-  const missingLabels = missingCategories.map((category) => CATEGORY_LABELS[category] ?? category);
+  const excludedLabels = [...exclude].map((category) => BUILD_CATEGORY_LABELS[category] ?? category);
+  const missingLabels = missingCategories.map((category) => BUILD_CATEGORY_LABELS[category] ?? category);
   const budgetFit =
     budget === null
       ? null

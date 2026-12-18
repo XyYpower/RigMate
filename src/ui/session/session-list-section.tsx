@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { sessionStatusLabel } from "@/ui/status-vocabulary";
 import { LoadError } from "@/ui/components/load-error";
+import { formatDateTime } from "@/ui/workbench/format";
 
 /**
  * 方案会话列表（共享组件）：/projects「AI 会话」页签与 /design 兼容路由双挂载，
@@ -19,10 +20,6 @@ type SessionListItem = {
   latest: { id: string; version: number; title: string; proposalStatus: string } | null;
   acceptedBuildId: string | null;
 };
-
-function formatTime(value: string): string {
-  return new Date(value).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-}
 
 export function SessionListSection() {
   const [sessions, setSessions] = useState<SessionListItem[] | null>(null);
@@ -62,7 +59,7 @@ export function SessionListSection() {
                     {session.latest
                       ? `${session.latest.title} · 方案 v${session.latest.version}`
                       : sessionStatusLabel(session.status, session.acceptedBuildId)}
-                    <span className="session-list-time mono">{formatTime(session.updatedAt)}</span>
+                    <span className="session-list-time mono">{formatDateTime(session.updatedAt)}</span>
                   </p>
                 </div>
                 <span className={`session-list-status status-${session.status}`}>

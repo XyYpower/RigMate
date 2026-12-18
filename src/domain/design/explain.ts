@@ -1,5 +1,6 @@
 import { answerDraftSchema, type AnswerDraft, type DesignProposal } from "@/contracts/design";
 import type { BuildItemCategory } from "@/domain/build/types";
+import { BUILD_CATEGORY_LABELS } from "@/domain/build/category-labels";
 import { categoriesMentionedIn } from "./revision";
 
 /**
@@ -9,17 +10,6 @@ import { categoriesMentionedIn } from "./revision";
  * 未知项——中文文案由渲染器生成，模型零参与：这是"回答不能新增数字或型号"的最强实现。
  * 问句定位不到方案内类别时返回 null，调用方回落到通用指引（M3 行为）。
  */
-
-const CATEGORY_LABELS: Record<BuildItemCategory, string> = {
-  cpu: "处理器",
-  motherboard: "主板",
-  gpu: "显卡",
-  ram: "内存",
-  storage: "存储",
-  psu: "电源",
-  cooler: "散热器",
-  case: "机箱",
-};
 
 const PRICE_BASIS_LABELS: Record<string, string> = {
   evidence: "已审核价格",
@@ -48,7 +38,7 @@ function priceNote(item: DesignProposal["items"][number]): string {
 }
 
 function itemLine(item: DesignProposal["items"][number]): string {
-  const label = CATEGORY_LABELS[item.category] ?? item.category;
+  const label = BUILD_CATEGORY_LABELS[item.category] ?? item.category;
   const source = SOURCE_LEVEL_LABELS[item.sourceLevel] ?? item.sourceLevel;
   return `【${label}】${item.displayName ?? item.label}：${item.rationale}（${priceNote(item)} · ${source}）`;
 }

@@ -2,6 +2,7 @@
 
 import type { BuildItemCategory } from "@/domain/build/types";
 import type { DesignProposal } from "@/contracts/design";
+import { BUILD_CATEGORY_LABELS } from "@/domain/build/category-labels";
 import type { AssemblySlot, AssemblySlotState } from "./types";
 
 /**
@@ -20,16 +21,8 @@ export const ASSEMBLY_CATEGORIES = [
   "case",
 ] as const satisfies readonly BuildItemCategory[];
 
-export const ASSEMBLY_CATEGORY_LABELS: Record<BuildItemCategory, string> = {
-  cpu: "处理器",
-  motherboard: "主板",
-  gpu: "显卡",
-  ram: "内存",
-  storage: "存储",
-  psu: "电源",
-  cooler: "散热器",
-  case: "机箱",
-};
+// 全站统一词表（DESIGN.md §6.1）：保留这个导出名，既有导入方不必改动
+export const ASSEMBLY_CATEGORY_LABELS: Record<BuildItemCategory, string> = BUILD_CATEGORY_LABELS;
 
 /** 空槽位提示：说明该类由什么决定，不编造型号 */
 const EMPTY_SLOT_HINTS: Record<BuildItemCategory, string> = {

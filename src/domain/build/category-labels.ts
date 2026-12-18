@@ -28,6 +28,16 @@ export const BUILD_CATEGORY_ORDER: BuildItemCategory[] = [
   "case",
 ];
 
+/** 类别词表条目（按固定顺序）：筛选按钮、类别页签这类需要遍历词表的场合 */
+export const BUILD_CATEGORY_ENTRIES: ReadonlyArray<readonly [BuildItemCategory, string]> = BUILD_CATEGORY_ORDER.map(
+  (category) => [category, BUILD_CATEGORY_LABELS[category]] as const,
+);
+
+/** 按字符串键取类别词（目录行、筛选条件这类类别是字符串的场合）；未知类别原样返回 */
+export function buildCategoryLabel(category: string): string {
+  return (BUILD_CATEGORY_LABELS as Record<string, string>)[category] ?? category;
+}
+
 /** 类别清单的中文说法：面向用户的文案里不再出现 cpu / motherboard 这类内部键 */
 export function buildCategoryLabels(categories: readonly BuildItemCategory[]): string {
   return categories.map((category) => BUILD_CATEGORY_LABELS[category]).join("、");

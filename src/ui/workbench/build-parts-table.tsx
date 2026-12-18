@@ -3,17 +3,7 @@ import { formatReferencePrice, referencePriceForItem } from "@/domain/design/ref
 import { ChevronRight } from "lucide-react";
 import { productPageUrl } from "@/ui/product-link";
 import { formatYuanRange } from "./format";
-
-const CATEGORY_LABELS: Record<string, string> = {
-  cpu: "处理器",
-  motherboard: "主板",
-  gpu: "显卡",
-  ram: "内存",
-  storage: "存储",
-  psu: "电源",
-  cooler: "散热器",
-  case: "机箱",
-};
+import { buildCategoryLabel } from "@/domain/build/category-labels";
 
 /** 核验列与详情里的真实来源文案：supported/unknown/待确认不得显示为已核 */
 const SOURCE_LABEL: Record<SourceLevel, string> = {
@@ -95,7 +85,7 @@ export function BuildPartsTable({
             data-category={item.category}
           >
             <summary role="row">
-              <span className="build-parts-cat">{CATEGORY_LABELS[item.category] ?? item.category}</span>
+              <span className="build-parts-cat">{buildCategoryLabel(item.category)}</span>
               <span className="build-parts-model">
                 <span className="build-parts-model-line">
                   <span className="build-parts-model-name" title={item.displayNameOriginal ?? item.label}>

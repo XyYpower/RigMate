@@ -23,17 +23,7 @@ import type { DesignResult } from "@/contracts/design";
 import { workspaceStatusOf } from "@/ui/workbench/types";
 import { diffProposals } from "@/domain/design/diff";
 import { ExperienceAdviceSection } from "@/ui/session/experience-advice";
-
-const CATEGORY_LABELS: Record<string, string> = {
-  cpu: "处理器",
-  motherboard: "主板",
-  gpu: "显卡",
-  ram: "内存",
-  storage: "存储",
-  psu: "电源",
-  cooler: "散热器",
-  case: "机箱",
-};
+import { buildCategoryLabel } from "@/domain/build/category-labels";
 
 export function DesignWorkbenchView() {
   const router = useRouter();
@@ -288,7 +278,7 @@ export function DesignWorkbenchView() {
               <ul>
                 {changes.map((change) => (
                   <li key={change.category}>
-                    <span className="diff-category">{CATEGORY_LABELS[change.category] ?? change.category}</span>
+                    <span className="diff-category">{buildCategoryLabel(change.category)}</span>
                     {change.fromLabel ? <s>{change.fromLabel}</s> : <em className="diff-tag">新增</em>}
                     <span className="diff-arrow" aria-hidden><ArrowRight size={12} /></span>
                     {change.toLabel ? <strong>{change.toLabel}</strong> : <em className="diff-tag removed">不再购置</em>}
@@ -301,7 +291,7 @@ export function DesignWorkbenchView() {
           {!isHistoryView && pendingItems.length > 0 && (
             <DecisionBanner
               title={pendingItems[0]!.confirmationReason ?? "有配置项需要你确认"}
-              description={`涉及：${pendingItems.map((item) => CATEGORY_LABELS[item.category] ?? item.category).join("、")}`}
+              description={`涉及：${pendingItems.map((item) => buildCategoryLabel(item.category)).join("、")}`}
               actions={
                 <>
                   <button className="button primary" onClick={() => void acceptProposal()} disabled={accepting || compatibility?.status === "conflict"}>

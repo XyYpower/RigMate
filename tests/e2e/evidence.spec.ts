@@ -19,8 +19,8 @@ test("M26 证据台账：录入证据出现在台账，可按类别过滤", asyn
   await expect(evidenceRow.getByText("¥1,099")).toBeVisible();
   await expect(evidenceRow.getByText("到手价 · 京东 · 京东自营")).toBeVisible();
 
-  // 按类别过滤：SSD/HDD 下不应看到主板条目
-  await page.getByRole("button", { name: "SSD/HDD", exact: true }).click();
+  // 按类别过滤：存储（全站统一词表，不再是 SSD/HDD）下不应看到主板条目
+  await page.getByRole("button", { name: "存储", exact: true }).click();
   await expect(page.getByRole("row", { name: /技嘉 B650M 小雕/ })).toHaveCount(0);
 
   // 回全部再见到该条

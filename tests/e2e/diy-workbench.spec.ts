@@ -88,7 +88,8 @@ test("切换配件类别时草稿按类别隔离", async ({ page }) => {
 
   await expect(page.getByRole("textbox", { name: "型号" })).toHaveValue("");
 
-  await page.getByRole("tab", { name: "CPU" }).click();
+  // 类别页签用全站统一词表（处理器，不再是 CPU）
+  await page.getByRole("tab", { name: "处理器" }).click();
 
   await expect(page.getByRole("textbox", { name: "插槽 用于第一项规则" })).toHaveValue("AM5");
   await expect(page.getByRole("textbox", { name: "型号" })).toHaveValue(

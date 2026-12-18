@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { LoadError } from "@/ui/components/load-error";
 import { WorkspaceHeader } from "@/ui/workbench/workspace-header";
+import { buildCategoryLabel } from "@/domain/build/category-labels";
 
 type PendingItem = {
   evidenceId: string;
@@ -26,17 +27,6 @@ type ProductGroup = {
   productName: string;
   productCategory: string;
   evidence: PendingItem[];
-};
-
-const CATEGORY_LABELS: Record<string, string> = {
-  cpu: "CPU",
-  motherboard: "主板",
-  gpu: "显卡",
-  ram: "内存",
-  storage: "SSD/HDD",
-  psu: "电源",
-  cooler: "散热器",
-  case: "机箱",
 };
 
 function formatValue(value: unknown): string {
@@ -134,7 +124,7 @@ export default function ReviewDeskPage() {
             <div className="hw-sec-head">
               <h2>
                 {group.productName}
-                <span className="hw-total"> {CATEGORY_LABELS[group.productCategory] ?? group.productCategory}</span>
+                <span className="hw-total"> {buildCategoryLabel(group.productCategory)}</span>
               </h2>
               <span className="hw-total">{group.evidence.length} 条</span>
             </div>

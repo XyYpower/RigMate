@@ -7,6 +7,8 @@ import { Plus, Search } from "lucide-react";
 import { WorkspaceHeader } from "@/ui/workbench/workspace-header";
 import { LoadError } from "@/ui/components/load-error";
 import { SessionListSection } from "@/ui/session/session-list-section";
+import { BUILD_CATEGORY_ENTRIES } from "@/domain/build/category-labels";
+import { formatDateTime, formatYuanExact } from "@/ui/workbench/format";
 
 type Build = {
   id: string;
@@ -37,32 +39,8 @@ type ReviewRow = {
   candidateId: string; // "" = 不带目录规格
 };
 
-const CATEGORY_LABELS: Record<string, string> = {
-  cpu: "CPU",
-  motherboard: "主板",
-  gpu: "显卡",
-  ram: "内存",
-  storage: "SSD/HDD",
-  psu: "电源",
-  cooler: "散热器",
-  case: "机箱",
-};
-
 function latestFirst(builds: Build[]): Build[] {
   return [...builds].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-}
-
-function formatYuan(cents: number): string {
-  return `¥${(cents / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
-}
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 function parsePriceInput(raw: string): number | undefined {
@@ -318,7 +296,7 @@ export function ProjectsPageInner() {
                         aria-label="行类别"
                       >
                         <option value="">忽略此行</option>
-                        {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+                        {BUILD_CATEGORY_ENTRIES.map(([value, label]) => (
                           <option key={value} value={value}>
                             {label}
                           </option>
@@ -435,8 +413,8 @@ export function ProjectsPageInner() {
                       <tr key={build.id}>
                         <td title={build.useCase ?? undefined}>{build.name}</td>
                         <td className="num">{build.items.length}</td>
-                        <td className="num">{build.budgetCents !== null ? formatYuan(build.budgetCents) : "—"}</td>
-                        <td>{formatTime(build.updatedAt)}</td>
+                        <td className="num">{build.budgetCents !== null ? formatYuanExact(build.budgetCents) : "—"}</td>
+                        <td>{formatDateTime(build.updatedAt)}</td>
                         <td>
                           <Link className="pj-open" href={`/diy?project=${build.id}`}>
                             编辑

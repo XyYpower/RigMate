@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { LoadError } from "@/ui/components/load-error";
 import { parseBulkEvidenceLines } from "@/ui/evidence-bulk";
 import { WorkspaceHeader } from "@/ui/workbench/workspace-header";
+import { BUILD_CATEGORY_ENTRIES, buildCategoryLabel } from "@/domain/build/category-labels";
+import { formatDateTime, formatYuanExact } from "@/ui/workbench/format";
 
 type EvidenceRecord = {
   id: string;
@@ -23,17 +25,6 @@ type EvidenceRecord = {
   capturedAt: string;
 };
 
-const CATEGORY_LABELS: Record<string, string> = {
-  cpu: "CPU",
-  motherboard: "主板",
-  gpu: "显卡",
-  ram: "内存",
-  storage: "SSD/HDD",
-  psu: "电源",
-  cooler: "散热器",
-  case: "机箱",
-};
-
 const PLATFORMS = ["京东", "淘宝", "拼多多", "抖音", "线下", "其他"];
 const CONDITIONS = ["全新", "散片", "二手"];
 const BASES = ["到手价", "标价", "券后价"];
@@ -43,20 +34,6 @@ const REVIEW_LABELS: Record<string, string> = {
   verified: "已复核",
   rejected: "已驳回",
 };
-
-function formatYuan(cents: number): string {
-  return `¥${(cents / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
-}
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 const EMPTY_FORM = {
   category: "cpu",
@@ -135,7 +112,7 @@ export default function EvidencePage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "提交失败");
-      setFormMessage(`已记录：${data.evidence.productName} ${formatYuan(data.evidence.priceCents)}。`);
+      setFormMessage(`已记录：${data.evidence.productName} ${formatYuanExact(data.evidence.priceCents)}。`);
       setForm((prev) => ({ ...prev, productName: "", priceYuan: "", evidenceUrl: "", note: "" }));
       await loadList(filterCategory);
     } catch (error) {
@@ -213,7 +190,7 @@ export default function EvidencePage() {
           <label className="ev-field" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <span>默认类别</span>
             <select value={bulkDefaultCategory} onChange={(event) => setBulkDefaultCategory(event.target.value)}>
-              {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+              {BUILD_CATEGORY_ENTRIES.map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
@@ -245,7 +222,7 @@ export default function EvidencePage() {
                 <tbody>
                   {bulkPreview.results.map((row, index) => (
                     <tr key={index}>
-                      <td>{CATEGORY_LABELS[row.category] ?? row.category}</td>
+                      <td>{buildCategoryLabel(row.category)}</td>
                       <td>{row.productName}</td>
                       <td className="num">{row.priceYuan}</td>
                     </tr>
@@ -276,7 +253,7 @@ export default function EvidencePage() {
           <label className="ev-field">
             <span>类别</span>
             <select value={form.category} onChange={(event) => setField("category", event.target.value)}>
-              {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+              {BUILD_CATEGORY_ENTRIES.map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
@@ -344,7 +321,7 @@ export default function EvidencePage() {
       <section className="sec">
         <div className="hw-sec-head">
           <h2>台账</h2>
-          <span className="hw-total">{filterCategory ? `类别：${CATEGORY_LABELS[filterCategory] ?? filterCategory}` : "全部类别"}</span>
+          <span className="hw-total">{filterCategory ? `类别：${buildCategoryLabel(filterCategory)}` : "全部类别"}</span>
         </div>
         <div className="ev-filter">
           <button
@@ -353,7 +330,7 @@ export default function EvidencePage() {
           >
             全部
           </button>
-          {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+          {BUILD_CATEGORY_ENTRIES.map(([value, label]) => (
             <button
               key={value}
               className={`ev-filter-btn${filterCategory === value ? " active" : ""}`}
@@ -385,10 +362,10 @@ export default function EvidencePage() {
                 const reviewStatus = record.reviewStatus in REVIEW_LABELS ? record.reviewStatus : "unreviewed";
                 return (
                   <tr key={record.id}>
-                    <td>{formatTime(record.capturedAt)}</td>
-                    <td>{CATEGORY_LABELS[record.category] ?? record.category}</td>
+                    <td>{formatDateTime(record.capturedAt, { withYear: true })}</td>
+                    <td>{buildCategoryLabel(record.category)}</td>
                     <td>{record.productName}</td>
-                    <td className="num">{formatYuan(record.priceCents)}</td>
+                    <td className="num">{formatYuanExact(record.priceCents)}</td>
                     <td>
                       {[record.priceBasis, record.platform, record.shop].filter(Boolean).join(" · ") || "—"}
                     </td>

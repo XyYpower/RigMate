@@ -7,6 +7,8 @@ import { LoadError } from "@/ui/components/load-error";
 import { CATEGORY_META, type ItemSpec } from "@/ui/category-form";
 import { productPageUrl } from "@/ui/product-link";
 import { WorkspaceHeader } from "@/ui/workbench/workspace-header";
+import { BUILD_CATEGORY_ENTRIES, buildCategoryLabel } from "@/domain/build/category-labels";
+import { formatDateTime } from "@/ui/workbench/format";
 
 type SourceInfo = {
   key: string;
@@ -67,17 +69,6 @@ type QualityOverview = {
   };
 };
 
-const CATEGORY_LABELS: Record<string, string> = {
-  cpu: "CPU",
-  motherboard: "主板",
-  gpu: "显卡",
-  ram: "内存",
-  storage: "SSD/HDD",
-  psu: "电源",
-  cooler: "散热器",
-  case: "机箱",
-};
-
 const CATEGORY_PURPOSE: Record<string, string> = {
   cpu: "处理器负责运行程序和游戏逻辑，决定平台和部分生产力性能。",
   motherboard: "主板连接处理器、内存、显卡和存储，也决定扩展接口。",
@@ -91,11 +82,6 @@ const CATEGORY_PURPOSE: Record<string, string> = {
 
 /** 来源列（检索结果）：消费者可懂的三个词 */
 const SOURCE_SHORT: Record<string, string> = { seed: "内置精选", manual: "人工核验", buildcores: "已核数据" };
-
-function formatTime(iso: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-}
 
 /** 人话规格摘要；未知类别回退 JSON */
 function specSummary(category: string, spec: ItemSpec): string {
@@ -182,7 +168,7 @@ export default function HardwarePage() {
       {/* 探索目录：类别 + 说明 + 检索 + 结果，一个面板讲完（消费者主任务） */}
       <section className="wb-panel hw-explore" aria-labelledby="hardware-explore-title">
         <div className="hw-explore-tabs" role="tablist" aria-label="硬件类别">
-          {Object.entries(CATEGORY_LABELS).map(([category, label]) => (
+          {BUILD_CATEGORY_ENTRIES.map(([category, label]) => (
             <button
               key={category}
               type="button"
@@ -201,7 +187,7 @@ export default function HardwarePage() {
         </div>
         <div className="hw-purpose" role="tabpanel">
           <p>
-            <strong>{CATEGORY_LABELS[selectedCategory]}</strong>
+            <strong>{buildCategoryLabel(selectedCategory)}</strong>
             {CATEGORY_PURPOSE[selectedCategory]}
           </p>
         </div>
@@ -212,7 +198,7 @@ export default function HardwarePage() {
             onKeyDown={(event) => {
               if (event.key === "Enter") void runSearch();
             }}
-            placeholder={`在${CATEGORY_LABELS[selectedCategory]}里搜型号或关键词，例如 5070 / 速虎 / B650M`}
+            placeholder={`在${buildCategoryLabel(selectedCategory)}里搜型号或关键词，例如 5070 / 速虎 / B650M`}
             aria-label="目录关键词"
           />
           <button className="button secondary" onClick={() => void runSearch()} disabled={searching || hits === null}>
@@ -275,10 +261,10 @@ export default function HardwarePage() {
                           {source.attribution.license}
                         </a>
                         {" · "}
-                        {formatTime(source.importedAt)}
+                        {formatDateTime(source.importedAt)}
                       </>
                     ) : source.key === "manual" ? (
-                      `导入于 ${formatTime(source.importedAt)}`
+                      `导入于 ${formatDateTime(source.importedAt)}`
                     ) : (
                       "随系统版本维护"
                     )}
@@ -300,7 +286,7 @@ export default function HardwarePage() {
                   const pct = row.total > 0 ? Math.round((row.withSpec / row.total) * 100) : 0;
                   return (
                     <tr key={row.category}>
-                      <td>{CATEGORY_LABELS[row.category] ?? row.category}</td>
+                      <td>{buildCategoryLabel(row.category)}</td>
                       <td className="num">{row.total.toLocaleString("zh-CN")}</td>
                       <td>
                         <span className="cov">
@@ -370,7 +356,7 @@ export default function HardwarePage() {
                 <tbody>
                   {quality.categories.map((row) => (
                     <tr key={row.category}>
-                      <td>{CATEGORY_LABELS[row.category] ?? row.category}</td>
+                      <td>{buildCategoryLabel(row.category)}</td>
                       <td className="num">{row.total.toLocaleString("zh-CN")}</td>
                       <td>
                         <span className="cov">
@@ -407,7 +393,7 @@ export default function HardwarePage() {
               <tbody>
                 {imports.map((run) => (
                   <tr key={run.id}>
-                    <td>{formatTime(run.importedAt)}</td>
+                    <td>{formatDateTime(run.importedAt)}</td>
                     <td className="hw-spec">{run.sourcePath.split(/[\\/]/).pop()}</td>
                     <td className="hw-spec">
                       {run.upstreamCommit === "manual" ? "人工整理" : run.upstreamCommit.slice(0, 7)}

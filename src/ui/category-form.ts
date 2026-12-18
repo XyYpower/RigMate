@@ -1,4 +1,5 @@
 import type { BuildItemCategory } from "@/domain/build/types";
+import { BUILD_CATEGORY_LABELS, BUILD_CATEGORY_ORDER } from "@/domain/build/category-labels";
 
 export type FieldDef =
   | { key: string; label: string; type: "text"; placeholder: string }
@@ -46,7 +47,7 @@ const STORAGE_INTERFACE_OPTIONS = [
 
 export const CATEGORY_META: Record<BuildItemCategory, CategoryMeta> = {
   cpu: {
-    label: "CPU",
+    label: BUILD_CATEGORY_LABELS.cpu,
     badge: "CPU",
     fields: [
       { key: "socket", label: "插槽 用于第一项规则", type: "text", placeholder: "例如：AM5" },
@@ -59,7 +60,7 @@ export const CATEGORY_META: Record<BuildItemCategory, CategoryMeta> = {
       ]),
   },
   motherboard: {
-    label: "主板",
+    label: BUILD_CATEGORY_LABELS.motherboard,
     badge: "MB",
     fields: [
       { key: "socket", label: "插槽 用于第一项规则", type: "text", placeholder: "例如：AM5" },
@@ -78,7 +79,7 @@ export const CATEGORY_META: Record<BuildItemCategory, CategoryMeta> = {
       ]),
   },
   gpu: {
-    label: "显卡",
+    label: BUILD_CATEGORY_LABELS.gpu,
     badge: "GPU",
     fields: [
       { key: "lengthMm", label: "长度（mm）", type: "number", placeholder: "例如：320" },
@@ -93,7 +94,7 @@ export const CATEGORY_META: Record<BuildItemCategory, CategoryMeta> = {
       ]),
   },
   ram: {
-    label: "内存",
+    label: BUILD_CATEGORY_LABELS.ram,
     badge: "RAM",
     fields: [
       { key: "ddrType", label: "内存代际", type: "select", options: RAM_TYPE_OPTIONS },
@@ -106,7 +107,7 @@ export const CATEGORY_META: Record<BuildItemCategory, CategoryMeta> = {
       ]),
   },
   storage: {
-    label: "SSD/HDD",
+    label: BUILD_CATEGORY_LABELS.storage,
     badge: "SSD",
     fields: [
       { key: "interface", label: "接口类型", type: "select", options: STORAGE_INTERFACE_OPTIONS },
@@ -121,7 +122,7 @@ export const CATEGORY_META: Record<BuildItemCategory, CategoryMeta> = {
       ]),
   },
   psu: {
-    label: "电源",
+    label: BUILD_CATEGORY_LABELS.psu,
     badge: "PSU",
     fields: [
       { key: "ratedWatts", label: "额定功率（W）", type: "number", placeholder: "例如：750" },
@@ -132,7 +133,7 @@ export const CATEGORY_META: Record<BuildItemCategory, CategoryMeta> = {
       joinParts([typeof spec.ratedWatts === "number" ? `${spec.ratedWatts}W` : undefined]),
   },
   cooler: {
-    label: "散热器",
+    label: BUILD_CATEGORY_LABELS.cooler,
     badge: "COOL",
     fields: [
       {
@@ -150,7 +151,7 @@ export const CATEGORY_META: Record<BuildItemCategory, CategoryMeta> = {
       ]),
   },
   case: {
-    label: "机箱",
+    label: BUILD_CATEGORY_LABELS.case,
     badge: "CASE",
     fields: [
       {
@@ -178,16 +179,7 @@ export const CATEGORY_META: Record<BuildItemCategory, CategoryMeta> = {
   },
 };
 
-export const CATEGORY_ORDER: BuildItemCategory[] = [
-  "cpu",
-  "motherboard",
-  "gpu",
-  "ram",
-  "storage",
-  "psu",
-  "cooler",
-  "case",
-];
+export const CATEGORY_ORDER: BuildItemCategory[] = BUILD_CATEGORY_ORDER;
 
 export function buildSpecPayload(
   meta: CategoryMeta,
