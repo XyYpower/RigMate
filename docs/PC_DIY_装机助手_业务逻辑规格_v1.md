@@ -238,7 +238,8 @@ Agent 针对一次设计请求生成的候选方案。草稿可以被替换和�
 - `canonical_products` 表：id / 类别 / 名称 / 别名 / 决策规格 / 来源 / 商品页链接；
 - 来源分层：种子（精选）→ 人工目录（国内主干）→ BuildCores（国际补充），ZOL 参数只做补缺；
 - 规格发布即不变：维护模型 = 出新品时人工核录一条；DIY 检索未命中的型号自动进入待录清单，就是新品采集线索。
-- **hw-agent 精选库没有逐条出处（2026-12-17 确认）**：它只能当候选数据，不能当一手事实。错值靠复核裁定文件 `data/catalog/hwagent-review.json` 纠正——隔离（库内转 `rejected` 并留质量事件）与字段更正（原值守卫，数据集变了就报错）都带证据；`npm run catalog:crosscheck-hw` 用 BuildCores OpenDB 做身份 / 字段 / 枚举比对，产出复核线索；门禁 G7 保证已隔离的错值不会因重导复活。
+- **hw-agent 精选库没有逐条出处（2026-12-17 确认）**：它只能当候选数据，不能当一手事实。错值靠复核裁定文件 `data/catalog/hwagent-review.json` 纠正——隔离（库内转 `rejected` 并留质量事件）与字段更正（原始字段 `exact` / `replace`、映射后字段 `override`，都有值守卫，数据集变了就报错）都带证据；`npm run catalog:crosscheck-hw` 用 BuildCores OpenDB 做身份 / 字段 / 枚举比对，产出复核线索；门禁 G7 保证已隔离的错值不会因重导复活。
+- **一手证据只来自厂商官网（2026-12-18）**：`npm run catalog:verify-msi` 把 hw-agent 的微星主板逐块对照 msi.cn 规格页——先比对、再更正、最后经审核链路录 S1 证据；Agent 只录证据不盖章，`verified` 留给人工。槽数类字段以官网写法为准：`pcieX16Slots` 是物理 x16 长度插槽数（电气 x4 / x1 的也算），`m2Slots` 是板载 M.2 槽数；官网自相矛盾的字段置空，不猜。
 
 ### 11.3 数据来源边界（2026-09-23 红线修订）
 

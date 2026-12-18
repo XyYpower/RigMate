@@ -10,6 +10,8 @@ const eslintConfig = defineConfig([
     // Default ignores of eslint-config-next:
     ".next/**",
     ".next-e2e/**",
+    // 并行开发时另起的 dev server 构建产物（截图审计用，见 .gitignore）
+    ".next-audit/**",
     "out/**",
     "build/**",
     "next-env.d.ts",
@@ -17,6 +19,7 @@ const eslintConfig = defineConfig([
     ".worktrees/**",
     // 本机其他工具的临时产物（非项目代码）
     ".tmp-ppt/**",
+    "tmp-shots/**",
   ]),
 ]);
 

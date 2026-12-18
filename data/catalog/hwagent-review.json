@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "_doc": "hw-agent 数据集（data/catalog/hwagent/）的复核裁定。导入时确定性套用，数据集重导不会让已裁定的错值复活。quarantine = 整条隔离（库内 quality_status → rejected 并留质量事件，不再进候选池）；corrections = 字段更正（exact：from 必须与当前数据集值完全相等；replace：find 子串必须存在）——不一致时导入直接报错，防止裁定过期。每条裁定必须带证据：url + quote（原文摘录）+ capturedAt。",
+  "_doc": "hw-agent 数据集（data/catalog/hwagent/）的复核裁定。导入时确定性套用，数据集重导不会让已裁定的错值复活。quarantine = 整条隔离（库内 quality_status → rejected 并留质量事件，不再进候选池）；corrections = 字段更正（exact：from 必须与当前数据集值完全相等；replace：find 子串必须存在；override：映射后字段覆盖——原始字段是自由文本、exact 表达不了时直接给出映射结果，from 必须与当前映射值相等，value 为 null 表示置空（宁缺勿错））——不一致时导入直接报错，防止裁定过期。每条裁定必须带证据：url + quote（原文摘录）+ capturedAt。",
   "quarantine": [
     {
       "sourceId": "mb-msi-mpg-z860-carbon-wifi",
@@ -470,6 +470,678 @@
           "url": "https://www.intel.com/content/www/us/en/products/sku/199271/intel-core-i510400-processor-12m-cache-up-to-4-30-ghz/specifications.html",
           "quote": "TDP 65 W",
           "capturedAt": "2026-12-17"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-meg-z890-godlike",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "MEG Z890 GODLIKE：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MEG-Z890-GODLIKE/Specification",
+          "quote": "Slot: 2x PCI-E x16 插槽（数量） 1x PCI-E x4 slot PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-meg-z890-ace",
+      "field": "formfactor",
+      "from": "E-ATX",
+      "to": "ATX",
+      "decidedAt": "2026-12-18",
+      "reason": "MEG Z890 ACE：数据集板型与微星官网 PCB Info 行不一致，以官网为准。（E-ATX → ATX）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MEG-Z890-ACE/Specification",
+          "quote": "PCB Info: ATX 243.84mmx304.8mm",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-meg-z890-ace",
+      "field": "m2_slots",
+      "from": 4,
+      "to": 5,
+      "decidedAt": "2026-12-18",
+      "reason": "MEG Z890 ACE：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（4 → 5）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MEG-Z890-ACE/Specification",
+          "quote": "Storage: 5x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 5.0 x4, supports 2280/2260 devices M.2_2",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-meg-z890-ace",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "MEG Z890 ACE：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MEG-Z890-ACE/Specification",
+          "quote": "Slot: 3x PCI-E x16 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E2 Gen PCIe 5.0 su",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mpg-z890-carbon",
+      "field": "m2_slots",
+      "from": 4,
+      "to": 5,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG Z890 CARBON WIFI：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（4 → 5）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-Z890-CARBON-WIFI/Specification",
+          "quote": "Storage: 5x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 5.0 x4, supports 2280/2260 devices M.2_2",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mpg-z890-carbon",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG Z890 CARBON WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-Z890-CARBON-WIFI/Specification",
+          "quote": "Slot: 3x PCI-E x16 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E2 Gen PCIe 5.0 su",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mpg-z890-edge-ti",
+      "field": "m2_slots",
+      "from": 4,
+      "to": 5,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG Z890 EDGE TI WIFI：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（4 → 5）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-Z890-EDGE-TI-WIFI/Specification",
+          "quote": "Storage: 5x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 5.0 x4, supports 2280/2260 devices M.2_2",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mpg-z890-edge-ti",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG Z890 EDGE TI WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-Z890-EDGE-TI-WIFI/Specification",
+          "quote": "Slot: 2x PCI-E x16 插槽（数量） 1x PCI-E x1 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mag-z890-tomahawk",
+      "field": "pcieX16Slots",
+      "from": 2,
+      "value": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "MAG Z890 TOMAHAWK WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 2 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MAG-Z890-TOMAHAWK-WIFI/Specification",
+          "quote": "Slot: 3x PCI-E x16 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E2 Gen PCIe 4.0 su",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mpg-x870i-edge-ti",
+      "field": "chipset",
+      "from": "X870E",
+      "to": "X870",
+      "decidedAt": "2026-12-18",
+      "reason": "MPG X870I EDGE TI EVO WIFI：数据集芯片组与微星官网 Chipset 行不一致，以官网为准。（X870E → X870）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-X870I-EDGE-TI-EVO-WIFI/Specification",
+          "quote": "Chipset: AMD X870",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mpg-x870i-edge-ti",
+      "field": "m2Slots",
+      "from": 3,
+      "value": null,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG X870I EDGE TI EVO WIFI：微星官网 Storage 行自相矛盾——汇总写「1x M.2 (Qty)」，逐槽明细却列出 M.2_1（CPU）/ M.2_2（芯片组）板载，外加 5-in-1 XPANDER 扩展卡上的 M.2_3；数据集写 3，与两者都对不上。无法裁决，置空待人工确认。",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-X870I-EDGE-TI-EVO-WIFI/Specification",
+          "quote": "Storage: 1x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 5.0 x4, supports 2280 devices M.2_2 源 (From Chipset) supports up to PCIe 4.0 x4, supports 2280 devi",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mag-b850-tomahawk-max-wifi",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "MAG B850 TOMAHAWK MAX WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MAG-B850-TOMAHAWK-MAX-WIFI/Specification",
+          "quote": "Slot: 3x PCI-E x16 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E2 Gen PCIe 3.0 su",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mag-b860-tomahawk-wifi",
+      "field": "m2_slots",
+      "from": 4,
+      "to": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "MAG B860 TOMAHAWK WIFI：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（4 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MAG-B860-TOMAHAWK-WIFI/Specification",
+          "quote": "Storage: 3x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 5.0 x4, supports 2280/2260 devices M.2_2",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mag-b860m-mortar-wifi",
+      "field": "pcieX16Slots",
+      "from": 2,
+      "value": 1,
+      "decidedAt": "2026-12-18",
+      "reason": "MAG B860M MORTAR WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 2 → 1）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MAG-B860M-MORTAR-WIFI/Specification",
+          "quote": "Slot: 1x PCI-E x16 插槽（数量） 1x PCI-E x4 slot PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-meg-x870e-godlike",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "MEG X870E GODLIKE：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MEG-X870E-GODLIKE/Specification",
+          "quote": "Slot: 2x PCI-E x16 插槽（数量） 1x PCI-E x4 slot PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mpg-x870e-carbon-wifi",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG X870E CARBON WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-X870E-CARBON-WIFI/Specification",
+          "quote": "Slot: 3x PCI-E x16 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E2 Gen PCIe 5.0 su",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mag-x870-tomahawk-wifi",
+      "field": "pcieX16Slots",
+      "from": 2,
+      "value": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "MAG X870 TOMAHAWK WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 2 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MAG-X870-TOMAHAWK-WIFI/Specification",
+          "quote": "Slot: 3x PCI-E x16 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E2 Gen PCIe 3.0 su",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mag-b650-tomahawk-wifi",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "MAG B650 TOMAHAWK WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MAG-B650-TOMAHAWK-WIFI/Specification",
+          "quote": "Slot: 2x PCI-E x16 插槽（数量） 1x PCI-E x1 插槽（数量） PCI_E1 Gen PCIe 4.0 supports up to x16 (From CPU) PCI",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mag-b650m-mortar-wifi",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "MAG B650M MORTAR WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MAG-B650M-MORTAR-WIFI/Specification",
+          "quote": "Slot: 2x PCI-E x16 插槽（数量） 1x PCI-E x1 插槽（数量） PCI_E1 Gen PCIe 4.0 supports up to x16 (From CPU) PCI",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mpg-x870e-edge-ti-wifi",
+      "field": "m2_slots",
+      "from": 3,
+      "to": 4,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG X870E EDGE TI WIFI：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（3 → 4）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-X870E-EDGE-TI-WIFI/Specification",
+          "quote": "Storage: 4x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 5.0 x4, supports 22110/2280 devices M.2_",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mpg-x870e-edge-ti-wifi",
+      "field": "sata_ports",
+      "from": 6,
+      "to": 4,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG X870E EDGE TI WIFI：数据集 SATA 口数与微星官网 Storage 行「Nx SATA 6G (Qty)」不一致，以官网为准。（6 → 4）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-X870E-EDGE-TI-WIFI/Specification",
+          "quote": "Storage: set) supports up to PCIe 4.0 x4, supports 2280/2260 devices 4x SATA 6G (Qty) M.2_1 slot • Supports up to PCIe 5.0 x4 (For Ryzen™ 9000/ 7000 Series processor",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mpg-x870e-edge-ti-wifi",
+      "field": "pcieX16Slots",
+      "from": 2,
+      "value": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG X870E EDGE TI WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 2 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-X870E-EDGE-TI-WIFI/Specification",
+          "quote": "Slot: 3x PCI-E x16 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E2 Gen PCIe 3.0 su",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mag-b760m-mortar-max-wifi",
+      "field": "sata_ports",
+      "from": 4,
+      "to": 6,
+      "decidedAt": "2026-12-18",
+      "reason": "MAG B760M MORTAR MAX WIFI：数据集 SATA 口数与微星官网 Storage 行「Nx SATA 6G (Qty)」不一致，以官网为准。（4 → 6）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MAG-B760M-MORTAR-MAX-WIFI/Specification",
+          "quote": "Storage: to PCIe 4.0 x4 / SATA mode, supports 2280/2260/2242 devices 6x SATA 6G (Qty)",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-pro-z790-p-wifi",
+      "field": "pcieX16Slots",
+      "from": 2,
+      "value": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO Z790-P WiFi：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 2 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-Z790-P-WIFI/Specification",
+          "quote": "Slot: 3x PCI-E x16 插槽（数量） 1x PCI-E x1 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-pro-b650m-a-wifi",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO B650M-A WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-B650M-A-WIFI/Specification",
+          "quote": "Slot: 2x PCI-E x16 插槽（数量） 1x PCI-E x1 插槽（数量） PCI_E1 Gen PCIe 4.0 supports up to x16 (From CPU) PCI",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-pro-a620m-e",
+      "field": "m2_slots",
+      "from": 2,
+      "to": 1,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO A620M-E：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（2 → 1）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-A620M-E/Specification",
+          "quote": "Storage: 1x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 4.0 x4, supports 2280/2260 devices 4x SA",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-pro-b760m-e-d4",
+      "field": "m2_slots",
+      "from": 2,
+      "to": 1,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO B760M-E：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（2 → 1）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-B760M-E-DDR4/Specification",
+          "quote": "Storage: 1x M.2 (Qty) M.2_1 源 (From Chipset) supports up to PCIe 4.0 x4 / SATA mode, supports 2280/22",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-b450m-mortar-max",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "B450M MORTAR MAX：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/B450M-MORTAR-MAX/Specification",
+          "quote": "PCI-E X16: 2",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mpg-b850i-edge-wifi",
+      "field": "m2_slots",
+      "from": 3,
+      "to": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG B850I EDGE TI WIFI：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（3 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-B850I-EDGE-TI-WIFI/Specification",
+          "quote": "Storage: 2x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 5.0 x4, supports 2280 devices M.2_2 源 (F",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mpg-b850i-edge-wifi",
+      "field": "sata_ports",
+      "from": 4,
+      "to": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG B850I EDGE TI WIFI：数据集 SATA 口数与微星官网 Storage 行「Nx SATA 6G (Qty)」不一致，以官网为准。（4 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-B850I-EDGE-TI-WIFI/Specification",
+          "quote": "Storage: Chipset) supports up to PCIe 4.0 x4, supports 2280 devices 2x SATA 6G (Qty) M.2_1 slot • Supports up to PCIe 5.0 x4 (For Ryzen™ 9000/ 7000 Series processor",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-pro-b850-p-wifi",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 4,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO B850-P WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 4）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-B850-P-WIFI/Specification",
+          "quote": "Slot: 4x PCI-E x16 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E2 Gen PCIe 3.0 su",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-meg-z790-ace",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "MEG Z790 ACE：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MEG-Z790-ACE/Specification",
+          "quote": "Slot: 3x PCI-E x16 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI_E2 Gen PCIe 5.0 su",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mpg-z790-edge-wifi",
+      "field": "m2_slots",
+      "from": 4,
+      "to": 5,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG Z790 EDGE WIFI：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（4 → 5）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-Z790-EDGE-WIFI/Specification",
+          "quote": "Storage: 5x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 4.0 x4, supports 22110/2280/2260 devices",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mpg-z790-edge-wifi",
+      "field": "sata_ports",
+      "from": 6,
+      "to": 7,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG Z790 EDGE WIFI：数据集 SATA 口数与微星官网 Storage 行「Nx SATA 6G (Qty)」不一致，以官网为准。（6 → 7）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-Z790-EDGE-WIFI/Specification",
+          "quote": "Storage: set) supports up to PCIe 4.0 x4, supports 2280/2260 devices 7x SATA 6G (Qty)",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-mpg-z790-edge-wifi",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG Z790 EDGE WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-Z790-EDGE-WIFI/Specification",
+          "quote": "Slot: 2x PCI-E x16 插槽（数量） 1x PCI-E x1 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-pro-z790-p-ddr5",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 3,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO Z790-P：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 3）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-Z790-P/Specification",
+          "quote": "Slot: 3x PCI-E x16 插槽（数量） 1x PCI-E x1 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-pro-z690-p-ddr4",
+      "field": "m2_slots",
+      "from": 4,
+      "to": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO Z690-P：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（4 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-Z690-P-DDR4/Specification",
+          "quote": "M.2 接口: 2",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-pro-z690-p-ddr4",
+      "field": "sata_ports",
+      "from": 6,
+      "to": 4,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO Z690-P：数据集 SATA 口数与微星官网 Storage 行「Nx SATA 6G (Qty)」不一致，以官网为准。（6 → 4）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-Z690-P-DDR4/Specification",
+          "quote": "SATAIII 接口: 4",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-pro-z690-p-ddr4",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO Z690-P：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-Z690-P-DDR4/Specification",
+          "quote": "PCI-E X16: 2",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-mpg-b650i-edge-wifi",
+      "field": "m2_slots",
+      "from": 3,
+      "to": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "MPG B650I EDGE WIFI：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（3 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/MPG-B650I-EDGE-WIFI/Specification",
+          "quote": "Storage: 2x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 4.0 x4, supports 2280/2260 devices M.2_2",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "exact",
+      "sourceId": "mb-msi-pro-b850m-a-wifi",
+      "field": "m2_slots",
+      "from": 3,
+      "to": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO B850M-A WIFI：数据集 M.2 槽数与微星官网 Storage 行「Nx M.2 (Qty)」不一致（逐槽明细 M.2_1…M.2_n 与汇总数一致），以官网为准。（3 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-B850M-A-WIFI/Specification",
+          "quote": "Storage: 2x M.2 (Qty) M.2_1 源 (From CPU) supports up to PCIe 5.0 x4, supports 2280/2260 devices M.2_2",
+          "capturedAt": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "kind": "override",
+      "sourceId": "mb-msi-pro-b850m-a-wifi",
+      "field": "pcieX16Slots",
+      "from": 1,
+      "value": 2,
+      "decidedAt": "2026-12-18",
+      "reason": "PRO B850M-A WIFI：数据集 pcie_slots 按电气 lanes 描述、映射后只等于直连 x16 槽数；微星官网 Slot 行直接给出物理 x16 长度插槽数「Nx PCI-E x16 插槽（数量）」。pcieX16Slots 的口径是物理 x16 槽数（电气 x4/x1 的 x16 长度槽也算），以官网为准。（映射值 1 → 2）",
+      "evidence": [
+        {
+          "url": "https://www.msi.cn/Motherboard/PRO-B850M-A-WIFI/Specification",
+          "quote": "Slot: 2x PCI-E x16 插槽（数量） 1x PCI-E x1 插槽（数量） PCI_E1 Gen PCIe 5.0 supports up to x16 (From CPU) PCI",
+          "capturedAt": "2026-12-18"
         }
       ]
     }

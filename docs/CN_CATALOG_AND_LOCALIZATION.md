@@ -5,14 +5,15 @@
 > 与 [AI_COLLABORATION.md](./AI_COLLABORATION.md) 的关系：那一份是全项目的进度锚点，
 > 本文档只负责这一条线，**可以独立阅读、独立更新**。两个 AI 并行开发时互不覆盖。
 >
-> 最后更新：2026-10-13 ｜ 状态：管道可信，源数据不足以喂饱质量门（见 §4 硬结论）
+> 最后更新：2026-12-18 ｜ 状态：msi.cn 主板规格已能一手读取并落 S1 证据（见 §3 末尾）；§4 的旧结论只对旧适配器成立
 
 ---
 
 ## 0. 一句话现状
 
-数据采集管道已经**端到端跑通且可信**（官方来源 → 字段级证据 → 质量门），但
-**中国大陆厂商官网愿意公开的字段，不足以让产品通过质量门**。缺口不在技术，在数据源。
+msi.cn 的主板规格页已经能**一手读取**：新模板解析器直接给出质量门要的全部字段（2026-12-18），
+微星主板的槽位数按官网裁决并录入了 S1 证据。官网不给的字段（显卡 TDP、电源接口数、散热器高度）
+仍然给不出，缺口在数据源而不在技术。价格另见 §4。
 
 ---
 
@@ -24,7 +25,9 @@
 | 展示名解析 | `src/infra/catalog-import/display-names.ts` | catalogId → 中文展示名索引 |
 | 采集适配器契约 | `src/infra/catalog-import/cn/contract.ts` | 多品牌共用的「发现/抓取/身份/字段」四段式 |
 | 规格字段映射 | `src/infra/catalog-import/cn/spec-parsers.ts` | 八大类中文/英文标签 → schema 字段（**全品牌共用**） |
-| 微星适配器 | `src/infra/catalog-import/cn/msi.ts` | msi.cn 采集（仅主板 + 机箱，见 §3） |
+| 微星适配器 | `src/infra/catalog-import/cn/msi.ts` | msi.cn 采集（仅主板 + 机箱，见 §3）；规格配对找的是旧模板结构 |
+| 微星新模板解析器 | `src/infra/catalog-import/cn/msi-nuxt.ts` | msi.cn 带标签规格行 → 主板决策字段（英文长行 + 中文短行都认），带原文摘录 |
+| 微星官网核验 | `npm run catalog:verify-msi` | hw-agent 微星主板 × msi.cn 逐字段比对、出更正草稿、`--write` 录 S1 证据（见 PLAYBOOK §16） |
 | 通用落库通道 | `src/infra/catalog-import/cn/import.ts` | 多品牌共用，与华硕同一条证据链 |
 | 采集 CLI | `scripts/collect-cn-catalog.mts` | 默认 dry-run，`--write` 才落库 |
 | 报表 | `npm run catalog:i18n` / `npm run catalog:duplicates` | 中文覆盖率、重复行审计（只读） |
@@ -110,9 +113,11 @@ npm run catalog:collect-cn -- --vendor msi --limit 200 --write                # 
 [Motherboard/MPG-X870E-EDGE-DDR5/Specification]          → 200 但仅 11.5KB，软 404（无规格行）
 ```
 
-msi.cn 已换 **Nuxt 新模板**：规格是服务端渲染的带标签行（`<div class="cellTitle">CPU</div><div class="cellContent">…Socket AM5</div>`），同样的文本也在 `__NUXT__` 载荷里。旧适配器找的 `ul#itembox` / `#pdtb .tr` 已不存在——"解析不出来"是**模板换了**，不是没有数据。主板质量门要的 socket / DDR / 内存槽数 / M.2 数量 / 板型，新模板一页全有，且是官网一手。
+msi.cn 已换 **Nuxt 新模板**：规格是服务端渲染的带标签行（`<div class="cellTitle">CPU</div><div class="cellContent">…Socket AM5</div>`）。旧适配器找的 `ul#itembox` / `#pdtb .tr` 已不存在——"解析不出来"是**模板换了**，不是没有数据。主板质量门要的 socket / DDR / 内存槽数 / M.2 数量 / 板型，新模板一页全有，且是官网一手。（`__NUXT__` 载荷里的 `motherboardSpec` 在服务端渲染阶段是空对象，2026-12-18 实测——HTML 行才是唯一的一手文本，上一版写的"同样的文本也在载荷里"不对。）
 
-所以 §4 的"天花板"对 msi.cn 不成立。真正的缺口只有两类：旧适配器要按新模板重写（数据线待办）；以及微星规格页本身不给的字段（显卡 TDP、电源接口数、散热器高度）。
+**2026-12-18 已落地**：`src/infra/catalog-import/cn/msi-nuxt.ts` 按行结构解析（按 div 嵌套深度配对，值块里的窄屏重复标题先剥掉），英文长行与 AM4 老型号的中文短行（"CPU 插槽 / 内存插槽数 / M.2 接口 / 尺寸规格"）都认——§4 里"socket / ramType 只能从老页面形态解析出来"的反面现在也成立：老页面形态同样能解析。`npm run catalog:verify-msi` 用它给 hw-agent 微星主板做官网比对与 S1 补证（流程与字段口径见 PLAYBOOK §16）。
+
+所以 §4 的"天花板"对 msi.cn 不成立。真正的缺口只剩微星规格页本身不给的字段（显卡 TDP、电源接口数、散热器高度）。`msi.ts` 里的旧 `msiSpecPairs` 尚未接到新解析器上（`catalog:collect-cn` 仍按旧结构配对），要整体放开微星采集时再改。
 
 ---
 
@@ -133,6 +138,8 @@ ramType 解析成功 12 / 203     ← 质量门硬要求
 爬虫拿不到价格（msi.cn 不公开售价），所以**即使规格补齐，预算排序依然激活不了**。
 
 > 2026-12-17 补注：这里的"给不出"只对**旧模板**成立——socket / ramType 解析失败是因为新页面换了模板，不是官网没给（见 §3 末尾的更正）。价格那条仍然成立。
+>
+> 2026-12-18 补注：新模板解析器已落地，这段数字是历史记录。哪个型号在 msi.cn 上存在以它的产品 sitemap 为准（不含已停产老型号，B450 实测仍有页面），不要再靠拼 URL 猜。
 
 ---
 
@@ -156,12 +163,11 @@ ramType 解析成功 12 / 203     ← 质量门硬要求
 
 ## 6. 给下一个接手的人
 
-1. **先读 §2 和 §4 再动手**——§4 的结论会决定你要不要继续投入
-2. **新增品牌只需实现 `VendorAdapter` 四段式**，规格字段映射复用 `spec-parsers.ts`
+1. **先读 §2 和 §3 再动手**——§4 的数字是旧适配器时期的历史，结论已被 §3 末尾的更正取代
+2. **新增品牌只需实现 `VendorAdapter` 四段式**，规格字段映射复用 `spec-parsers.ts`；页面是「带标签行」结构的，优先照 `msi-nuxt.ts` 的做法按行取值，不要靠文本邻近猜
 3. **没核验的类别不要写进 `categories`**——宁可少覆盖一类，也不产出带 S1 标记的错值
    （错值会通过质量门去驱动兼容规则，比缺字段危险得多）
-4. **写库前先备份**：`data/rigmate.db.bak-*`
-5. **不要依赖逆向接口**：项目红线是「生产同步使用固定适配器，不在每次运行中依赖逆向工具」；
-   且已验证 msi.cn 新型号是 404，没有接口可逆向
+4. **写库前先备份**：`data/backups/`（`catalog:verify-msi --write` 会自动备份）
+5. **不要依赖逆向接口**：项目红线是「生产同步使用固定适配器，不在每次运行中依赖逆向工具」。msi.cn 的规格是服务端渲染的静态行 + 产品 sitemap，固定解析器就够，不需要逆向
 6. **真正的缺口是价格**：`price_evidence` 仅 6 行、verified 0 行，
    这是产品"看起来没效果"的根因，官网采集解决不了

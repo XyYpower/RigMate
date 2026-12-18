@@ -106,7 +106,7 @@ export const generationTableSchema = z.array(generationRowSchema).superRefine((r
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${row.id}：pattern 不是合法正则` });
     }
   }
-  compiled.forEach(({ row, regex }, index) => {
+  compiled.forEach(({ row }, index) => {
     for (const example of row.examples) {
       const first = compiled.findIndex((item) => item.regex.test(example));
       if (first !== index) {

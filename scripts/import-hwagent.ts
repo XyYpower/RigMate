@@ -83,8 +83,12 @@ function loadAll(): LoadResult {
           continue;
         }
         const corrected = applyHwagentCorrections(review, raw, sourceId);
-        correctionsApplied += corrected.applied;
-        entries.push(mapHwagentRecord(corrected.record, sourceId, category as never));
+        // override 裁定在映射阶段套用（mapHwagentRecord 内部），对不上同样抛错
+        const overrides = (review.correctionsBySourceId.get(sourceId) ?? []).filter(
+          (correction) => correction.kind === "override",
+        ).length;
+        entries.push(mapHwagentRecord(corrected.record, sourceId, category as never, review));
+        correctionsApplied += corrected.applied + overrides;
       }
     }
   }

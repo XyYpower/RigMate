@@ -59,8 +59,8 @@ const PLAUSIBLE_RANGES: Record<string, [number, number]> = {
   sticks: [1, 8],
 };
 
-/** 越界就丢弃该值（字段留空），绝不"取个接近的数" */
-function withinPlausible(field: string, value: unknown): boolean {
+/** 越界就丢弃该值（字段留空），绝不"取个接近的数"（各站专用解析器共用同一张区间表） */
+export function withinPlausible(field: string, value: unknown): boolean {
   if (typeof value !== "number") return true;
   const range = PLAUSIBLE_RANGES[field];
   if (!range) return true;

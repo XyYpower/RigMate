@@ -1,5 +1,6 @@
 import { specSchemaByCategory, formFactorSchema, type SpecRecord } from "@/domain/build/specs";
 import type { BuildItemCategory } from "@/domain/build/types";
+import { applyHwagentOverrides, type HwagentReview } from "./review";
 
 /**
  * hw-agent 精选规格库（data/catalog/hwagent/，723 型号）→ 目录条目映射。
@@ -304,14 +305,26 @@ const SPEC_MAPPERS: Record<HwagentCategory, (raw: Raw) => SpecRecord> = {
   case: mapCase,
 };
 
-/** 单条原始记录 → 目录条目；spec 过既有 schema 校验，坏数据抛错（与 load.ts 同一纪律） */
-export function mapHwagentRecord(rawRecord: unknown, sourceId: string, hwCategory: HwagentCategory): MappedEntry {
+/**
+ * 单条原始记录 → 目录条目；spec 过既有 schema 校验，坏数据抛错（与 load.ts 同一纪律）。
+ * review 可选：传入时套用映射后字段的 override 裁定（原始字段是自由文本、exact 表达不了的更正）。
+ */
+export function mapHwagentRecord(
+  rawRecord: unknown,
+  sourceId: string,
+  hwCategory: HwagentCategory,
+  review?: HwagentReview,
+): MappedEntry {
   const raw = asRecord(rawRecord);
   const category = CATEGORY_TO_BUILD[hwCategory];
   const base = baseEntry(raw, sourceId);
-  const spec = SPEC_MAPPERS[hwCategory](raw);
-  if (Object.keys(spec).length === 0) {
+  const mapped = SPEC_MAPPERS[hwCategory](raw);
+  if (Object.keys(mapped).length === 0) {
     throw new Error(`hwagent 条目 ${sourceId} 没有映射出任何规格字段（类目 ${hwCategory}），拒绝入库`);
+  }
+  const spec = review ? applyHwagentOverrides(review, mapped, sourceId).spec : mapped;
+  if (Object.keys(spec).length === 0) {
+    throw new Error(`hwagent 条目 ${sourceId} 更正后没有任何规格字段，拒绝入库`);
   }
   const parsed = specSchemaByCategory[category].parse(spec);
   return { ...base, category, spec: parsed, sourceId };

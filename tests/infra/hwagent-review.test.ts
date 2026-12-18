@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   applyHwagentCorrections,
+  correctionIds,
   hwagentReviewFileSchema,
   loadHwagentReview,
   type FieldCorrection,
@@ -105,6 +106,105 @@ describe("applyHwagentCorrections", () => {
   it("无裁定的条目原样返回", () => {
     const raw = { id: "cpu-z", ptp_max: 88 };
     expect(applyHwagentCorrections(indexed, raw, "cpu-z")).toEqual({ record: raw, applied: 0 });
+  });
+
+  it("override 不在原始记录阶段生效（它是映射后字段的裁定）", () => {
+    const withOverride = reviewOf({
+      schemaVersion: 1,
+      quarantine: [],
+      corrections: [
+        {
+          kind: "override",
+          sourceId: "mb-a",
+          field: "pcieX16Slots",
+          from: 1,
+          value: 3,
+          decidedAt: "2026-12-18",
+          reason: "测试",
+          evidence: [evidence],
+        },
+      ],
+    });
+    const raw = { id: "mb-a", pcie_slots: "1× PCIe 5.0 x16 + 1× PCIe 4.0 x4" };
+    expect(applyHwagentCorrections(withOverride, raw, "mb-a")).toEqual({ record: raw, applied: 0 });
+    // 不传 review → 不套用，保持旧调用方式的行为
+    expect(mapHwagentRecord(raw, "mb-a", "motherboard").spec.pcieX16Slots).toBe(1);
+  });
+
+  it("override：映射值一致才覆盖；数据集或映射规则变了 → 报错；value 为 null 置空", () => {
+    const override: FieldCorrection = {
+      kind: "override",
+      sourceId: "mb-a",
+      field: "pcieX16Slots",
+      from: 1,
+      value: 3,
+      decidedAt: "2026-12-18",
+      reason: "测试",
+      evidence: [evidence],
+    };
+    const blank: FieldCorrection = { ...override, field: "m2Slots", from: 4, value: null };
+    // 与 loadHwagentReview 同一语义建索引（reviewOf 只做 schema 校验，不建索引）
+    const review: HwagentReview = {
+      ...reviewOf({ schemaVersion: 1, quarantine: [], corrections: [override, blank] }),
+      correctionsBySourceId: new Map([["mb-a", [override, blank]]]),
+    };
+    const raw = { id: "mb-a", pcie_slots: "1× PCIe 5.0 x16 + 1× PCIe 4.0 x4", m2_slots: 4, socket: "AM5" };
+    const mapped = mapHwagentRecord(raw, "mb-a", "motherboard", review);
+    expect(mapped.spec.pcieX16Slots).toBe(3);
+    expect(mapped.spec.m2Slots).toBeUndefined();
+    expect(mapped.spec.socket).toBe("AM5");
+    // 映射值变了（数据集更新或映射规则调整）→ 裁定过期，不能静默生效。
+    // 守卫看的是映射值：原文改成 "2× … x16" 映射值仍是 1，不算过期；多出一条 x16 槽才是。
+    expect(mapHwagentRecord({ ...raw, pcie_slots: "2× PCIe 5.0 x16" }, "mb-a", "motherboard", review).spec.pcieX16Slots).toBe(3);
+    expect(() =>
+      mapHwagentRecord({ ...raw, pcie_slots: "1× PCIe 5.0 x16 + 1× PCIe 4.0 x16" }, "mb-a", "motherboard", review),
+    ).toThrow(/复核裁定已过期/);
+  });
+
+  it("override 的字段名必须是 spec 字段名；非法名字被 schema 拒绝", () => {
+    const base = { kind: "override", sourceId: "mb-a", from: 1, value: 3, decidedAt: "2026-12-18", reason: "r", evidence: [evidence] };
+    expect(hwagentReviewFileSchema.safeParse({ schemaVersion: 1, quarantine: [], corrections: [{ ...base, field: "pcieX16Slots" }] }).success).toBe(true);
+    expect(hwagentReviewFileSchema.safeParse({ schemaVersion: 1, quarantine: [], corrections: [{ ...base, field: "spec.pcieX16Slots" }] }).success).toBe(false);
+    expect(hwagentReviewFileSchema.safeParse({ schemaVersion: 1, quarantine: [], corrections: [{ ...base, field: "id" }] }).success).toBe(false);
+  });
+});
+
+describe("真实数据集 + 微星官网裁定（2026-12-18，msi.cn 规格页）", () => {
+  const review = loadHwagentReview();
+  const mobos = (JSON.parse(readFileSync("data/catalog/hwagent/mobo_full.json", "utf8")) as { mobos: Array<Record<string, unknown>> }).mobos;
+  const mapMobo = (sourceId: string) => {
+    const raw = mobos.find((row) => row.id === sourceId);
+    expect(raw, sourceId).toBeDefined();
+    return mapHwagentRecord(applyHwagentCorrections(review, raw!, sourceId).record, sourceId, "motherboard", review);
+  };
+
+  it("B850 TOMAHAWK MAX WIFI：x16 槽数按官网物理槽数 1 → 3", () => {
+    expect(mapMobo("mb-msi-mag-b850-tomahawk-max-wifi").spec.pcieX16Slots).toBe(3);
+  });
+
+  it("Z890 ACE：板型 / M.2 / x16 三处都更正到官网值", () => {
+    expect(mapMobo("mb-msi-meg-z890-ace").spec).toMatchObject({ formFactor: "ATX", m2Slots: 5, pcieX16Slots: 3 });
+  });
+
+  it("X870I EDGE TI EVO WIFI：芯片组 X870E → X870；M.2 官网自相矛盾，置空而不是猜", () => {
+    const spec = mapMobo("mb-msi-mpg-x870i-edge-ti").spec;
+    expect(spec.chipset).toBe("X870");
+    expect(spec.m2Slots).toBeUndefined();
+  });
+
+  it("每条微星裁定都带 msi.cn 证据与抓取日期", () => {
+    const msi = review.file.corrections.filter((correction) =>
+      correction.evidence.every((item) => item.url.startsWith("https://www.msi.cn/Motherboard/")),
+    );
+    expect(msi.length).toBeGreaterThan(30);
+    for (const correction of msi) {
+      const id = correctionIds(correction).join("/");
+      expect(correction.decidedAt, id).toBe("2026-12-18");
+      for (const item of correction.evidence) {
+        expect(item.capturedAt, id).toBe("2026-12-18");
+        expect(item.quote.length, id).toBeGreaterThan(4);
+      }
+    }
   });
 });
 

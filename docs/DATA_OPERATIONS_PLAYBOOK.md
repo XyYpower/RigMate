@@ -121,11 +121,12 @@ Application 新增 catalog review service，提供创建待审核、接受字段
 处理方式不是改数据集文件（下次采集会被覆盖），而是复核裁定文件 `data/catalog/hwagent-review.json`：
 
 - `quarantine`：整条隔离。库内 `quality_status → rejected` 并留质量事件；不再进候选池。
-- `corrections`：字段更正。`exact` 要求 `from` 与当前数据集值完全相等，`replace` 要求 `find` 子串存在——对不上导入直接报错，裁定过期必须重新复核。
+- `corrections`：字段更正，三种写法。`exact` 改原始字段，要求 `from` 与当前数据集值完全相等；`replace` 做字符串替换，要求 `find` 子串存在；`override` 改**映射后的 spec 字段**（原始字段是自由文本、`exact` 表达不了时用，如 `pcie_slots` → `pcieX16Slots`），要求 `from` 与当前映射值相等，`value: null` 表示置空——对不上导入直接报错，裁定过期必须重新复核。
 - 每条裁定必须带证据（url + 原文摘录 + 抓取日期）。官网优先；拿不到官网原文时如实标注来源等级，两源冲突又无法裁决的字段**留空，不猜**。
 - 导入（`npm run catalog:import-hw -- --db`）确定性套用裁定；门禁 G7 保证已隔离的行不会因重导复活。
+- 裁定是复核决策，由复核人写入（人，或受人委托、逐条带官网证据的 Agent）。采集与导入代码不得自动改写这个文件；脚本只能产出草稿（`--emit-corrections`）。
 
-复核线索从哪来：`npm run catalog:crosscheck-hw`（只读）拿 BuildCores OpenDB 做三件事——身份比对（型号数字会跨厂撞车，命中必须厂牌 + 插槽都一致）、字段比对（两源都有的数值不一致就列出）、枚举检查（芯片组/插槽不在已知集合里直接标红）。报告写 `data/report/hwagent-crosscheck.json`。"找不到"不等于"错误"：大陆特供型号 BuildCores 本来就少。裁定是人做的，脚本只给线索。
+复核线索从哪来：`npm run catalog:crosscheck-hw`（只读）拿 BuildCores OpenDB 做三件事——身份比对（型号数字会跨厂撞车，命中必须厂牌 + 插槽都一致）、字段比对（两源都有的数值不一致就列出）、枚举检查（芯片组/插槽不在已知集合里直接标红）。报告写 `data/report/hwagent-crosscheck.json`。"找不到"不等于"错误"：大陆特供型号 BuildCores 本来就少。两份第三方源各错各的槽数，只能厂商官网裁决（§16）。
 
 ## 15. 平台世代表维护
 
@@ -135,4 +136,22 @@ Application 新增 catalog review service，提供创建待审核、接受字段
 - **季度复核一次**，外加**新平台/新系列上市时立即复核**（Intel、AMD 新插槽与芯片组，NVIDIA / AMD / Intel 新显卡系列）。只盯 `current` 行：它们的证据超过 183 天，门禁 G8 失败。
 - 状态判定规则固定：`current` 官网当前主推的最新一代；`prior` 被取代恰好一代且官网仍保留；`legacy` 被取代两代及以上或官网页面已下线；`out_of_scope` 非消费级台式机。
 - 新增品类字段时同步 `resolveGeneration`：世代只认结构化字段（主板 `chipset`、CPU `socket`、显卡 `gpuChip`），解析不到返回 null。
-- 大陆网络直连情况（2026-12-17 实测）：AMD、NVIDIA 中国站、TechPowerUp、msi.cn、asus.com.cn、ZOL 可达；维基百科超时；intel.com 网页对本机拒绝访问（Intel 芯片组简报 PDF 在 `cdrdv2-public.intel.com` 可下载，ARK 规格页需换通道抓取）；京东规格参数匿名拿不到（搜索进风控、移动端只有标题和商品介绍），只能人工截图/粘贴。
+- 大陆网络直连情况（2026-12-17 实测）：AMD、NVIDIA 中国站、TechPowerUp、msi.cn、asus.com.cn、ZOL 可达；维基百科超时；intel.com 网页对本机拒绝访问（Intel 芯片组简报 PDF 在 `cdrdv2-public.intel.com` 可下载，ARK 规格页需换通道抓取）；京东规格参数匿名拿不到（搜索进风控、移动端只有标题和商品介绍），只能人工截图/粘贴。msi.com 全球站对本机返回 403，只有 msi.cn 可用。
+
+## 16. 厂商官网一手核验（以 msi.cn 为例）
+
+`npm run catalog:verify-msi` 把 hw-agent 里的微星主板逐块对照 msi.cn 规格页，是目前把 `supported` 推向 `verified` 的证据来源。流程是固定套路，换品牌照搬：
+
+1. **解析器只读结构化行**（`src/infra/catalog-import/cn/msi-nuxt.ts`）：字段只从它所属的标签行取，带「标签: 原文」摘录；同一行出现多个不同数值、或汇总数与逐槽明细对不上，判歧义不取。msi.cn 同一套行结构有两种标签——新页面英文长行（CPU / Memory / Storage…），AM4 老型号中文短行（CPU 插槽 / 内存插槽数 / M.2 接口…）。
+2. **哪些型号存在以厂商 sitemap 为准**，不靠猜 URL。msi.cn 的产品 sitemap 不含已停产老型号（B450 实测仍有完整规格页），所以没收录的也要再试一次；返回 200 但只有空壳（约 35KB、无规格行）才算没有。"中文站没有"不等于"型号不存在"，也不能据此隔离。
+3. **身份核对先于一切**：官网 Product Name 必须与数据集 name_en 一致；写法差异（D4 / D5 / DDR4 后缀、省略 PRO 前缀）走脚本里的白名单并写明理由。名字对上但内存代次不同，说明打开的是同家族的另一个版本（DDR4 / DDR5 各一页），不能拿它当更正依据。
+4. **先 dry-run 比对，再更正，最后补证据**：`--emit-corrections` 出裁定草稿 → 人工并入 `hwagent-review.json` → 重导 → `--write` 经正式审核链路录 S1 证据。库内规格、数据集有效值、官网三者不一致的板子一律跳过——否则下次重导会把官网值冲回去。写库前脚本自动备份到 `data/backups/`。
+5. **Agent 只录证据、不盖章**：证据保持未复核 → 字段 `supported`；人工盖章（`verifyReviewEvidence`）后才 `verified`。重算会降级（官网缺必填字段）时不发布，保持库内现状。
+
+字段口径（以官网写法为准，数据集常与之不符）：
+
+- `pcieX16Slots` = **物理 x16 长度插槽数**，电气 x4 / x1 的 x16 长度槽也算（msi.cn Slot 行「Nx PCI-E x16 插槽（数量）」）。hw-agent 的 `pcie_slots` 按电气 lanes 描述，映射后只等于直连 x16 槽数，系统性偏低。
+- `m2Slots` = **板载 M.2 槽数**。旗舰板的「(Qty)」含扩展卡（MEG X870E GODLIKE 写 7x，其中 2 个在 XPANDER 卡上），页面写明 "Supports onboard Nx M.2 slots" 时以板载数为准。
+- 数量行里 `supports up to PCIe 5.0 x4` 的 4 是 lanes，不是槽数。
+
+2026-12-18 微星实况：52 块里 37 块在 msi.cn 核对通过（32 块名字完全一致、5 块白名单等价），15 块中文站没有；294 个字段比对，修正前 41 处不一致（x16 槽数 22、M.2 12、SATA 5、板型 1、芯片组 1），已全部按官网更正并录入 294 条 S1 证据。两处官网给不出确定值，如实留空：MPG X870I EDGE TI EVO WIFI 的 M.2（页面汇总写 1x、明细列 3 个，数据集写 3，置空待人工确认）、MPG Z790 EDGE WIFI 的插槽（页面没写，数据集值保留但无证据）。
