@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { aliasMatchBlockedByVariantTail, modelPhrases, modelTokens, normalizeModelText } from "@/domain/catalog/normalize";
+import {
+  aliasMentionedIn,
+  aliasMatchBlockedByVariantTail,
+  modelPhrases,
+  modelTokens,
+  normalizeModelText,
+  normalizeModelTextWithSeparators,
+} from "@/domain/catalog/normalize";
 
 // M2 Task 1：型号文本规范化（launch-readiness §6.1 召回顺序第一步）。
 // 目标：同一型号在不同写法下规范化结果一致——大小写、全角、空格/连字符、括号注记。
@@ -64,5 +71,31 @@ describe("aliasMatchBlockedByVariantTail（型号变体消歧，M3）", () => {
     expect(aliasMatchBlockedByVariantTail("光威龙武6000", "光威龙武600032g")).toBe(false);
     // 命中到串尾：无尾部
     expect(aliasMatchBlockedByVariantTail("5090", "rtx5090")).toBe(false);
+  });
+
+  it("AMD 3D 缓存版：尾部 3d 是另一个变体（7800X3D ≠ 7800X）", () => {
+    expect(aliasMatchBlockedByVariantTail("77800x", "amdryzen77800x3d")).toBe(true);
+    expect(aliasMatchBlockedByVariantTail("ryzen77800x", "amdryzen77800x3d")).toBe(true);
+    // 命中到串尾：无尾部
+    expect(aliasMatchBlockedByVariantTail("ryzen77800x3d", "amdryzen77800x3d")).toBe(false);
+    // 数字开头的规格尾巴（16gb）仍然不算变体
+    expect(aliasMatchBlockedByVariantTail("rtx4060", "rtx406016gb")).toBe(false);
+  });
+
+  it("aliasMentionedIn：纯数字别名粘在别的数字上不算点名（980 ∉ 9800X3D），有空格隔开的照常命中", () => {
+    expect(aliasMentionedIn("980", normalizeModelTextWithSeparators("处理器用 R7 9800X3D"))).toBe(false);
+    expect(aliasMentionedIn("980", normalizeModelTextWithSeparators("预算 9800 元"))).toBe(false);
+    expect(aliasMentionedIn("980", normalizeModelTextWithSeparators("显卡就用 980"))).toBe(true);
+    expect(aliasMentionedIn("980", normalizeModelTextWithSeparators("GTX 980"))).toBe(true);
+    // "DDR5 6000"：前面的 5 与 6000 之间有空格，不算粘连；连写才算
+    expect(aliasMentionedIn("6000", normalizeModelTextWithSeparators("DDR5 6000 32G"))).toBe(true);
+    expect(aliasMentionedIn("6000", normalizeModelTextWithSeparators("DDR56000"))).toBe(false);
+    // 变体尾部与错字尾部沿用既有口径
+    expect(aliasMentionedIn("4070", normalizeModelTextWithSeparators("RTX 4070 SUPER"))).toBe(false);
+    expect(aliasMentionedIn("4070", normalizeModelTextWithSeparators("4070suer"))).toBe(true);
+    // 规范化结果与 normalizeModelText 一致（带分隔符的版本只是多了边界信息）
+    for (const text of ["AMD Ryzen 7 7800X3D", "RTX 5080 FE 公版（16GB）", "预算 1.5 万，玩 3A 游戏"]) {
+      expect(normalizeModelTextWithSeparators(text).value).toBe(normalizeModelText(text));
+    }
   });
 });

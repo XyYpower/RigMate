@@ -25,10 +25,28 @@ function stripAnnotations(text: string): string {
     .replace(/\([^()]*\)/g, " ");
 }
 
+/** 规范化文本 + 边界标记：separatorAfter[k] = 原文里第 k 个字符之后有被去掉的分隔符（空格 / 连字符 / 括号注记） */
+export type NormalizedText = { value: string; separatorAfter: readonly boolean[] };
+
+const MODEL_SEPARATOR = /[\s\-_.+/\\|,]/;
+const ASCII_DIGIT = /[0-9]/;
+
+export function normalizeModelTextWithSeparators(text: string): NormalizedText {
+  let value = "";
+  const separatorAfter: boolean[] = [];
+  for (const char of stripAnnotations(toHalfWidth(text).toLowerCase())) {
+    if (MODEL_SEPARATOR.test(char)) {
+      if (value.length > 0) separatorAfter[value.length - 1] = true;
+      continue;
+    }
+    value += char;
+    separatorAfter[value.length - 1] = false;
+  }
+  return { value, separatorAfter };
+}
+
 export function normalizeModelText(text: string): string {
-  return stripAnnotations(toHalfWidth(text).toLowerCase())
-    .replace(/[\s\-_.+/\\|,]/g, "")
-    .trim();
+  return normalizeModelTextWithSeparators(text).value;
 }
 
 /** 抽取字母数字 token（中文当分隔符）：别名 token 命中用 */
@@ -72,11 +90,46 @@ export const MODEL_VARIANT_TOKENS: ReadonlySet<string> = new Set([
   "ultra",
 ]);
 
-/** alias 包含命中后，检查命中点尾部的首个字母 token 是否为变体词（是 = 拒绝该命中） */
+/**
+ * 命中点尾部是否说明用户点名的是**另一个变体**：尾部首个字母 token 在变体词表里（"5090 Ti"≠"5090"、
+ * "4070 SUPER"≠"4070"），或是 AMD 3D 缓存版的「3d」/「x3d」这类尾巴
+ * （7800X3D ≠ 7800X——数字开头，不是字母 token，词表法认不出来，单独认）。
+ * 规格后缀（32G / 16GB）与错字尾部不算变体，不影响正常命中。
+ */
+export function isVariantTail(tail: string): boolean {
+  if (/^[a-z]*\d+d/.test(tail)) return true;
+  const nextWord = tail.match(/^[a-z]+/);
+  return nextWord !== null && MODEL_VARIANT_TOKENS.has(nextWord[0]);
+}
+
+/** alias 包含命中后，检查命中点尾部是否为变体词（是 = 拒绝该命中） */
 export function aliasMatchBlockedByVariantTail(aliasNorm: string, phraseNorm: string): boolean {
   const index = phraseNorm.indexOf(aliasNorm);
   if (index < 0) return false;
-  const tail = phraseNorm.slice(index + aliasNorm.length);
-  const nextWord = tail.match(/^[a-z]+/);
-  return nextWord !== null && MODEL_VARIANT_TOKENS.has(nextWord[0]);
+  return isVariantTail(phraseNorm.slice(index + aliasNorm.length));
+}
+
+/**
+ * 纯数字别名（"980""4060"）粘在别的数字上时不算点名：原文里紧挨着另一个数字、中间没有分隔符
+ * （"980" 不出现在 "R7 9800X3D" 里；"DDR5 6000" 有空格，"6000" 照常命中）。
+ */
+export function digitAliasGlued(aliasNorm: string, text: NormalizedText, index: number): boolean {
+  if (!/^\d+$/.test(aliasNorm)) return false;
+  const before = index > 0 ? text.value[index - 1] : "";
+  const after = text.value[index + aliasNorm.length] ?? "";
+  return (
+    (ASCII_DIGIT.test(before) && !text.separatorAfter[index - 1]) ||
+    (ASCII_DIGIT.test(after) && !text.separatorAfter[index + aliasNorm.length - 1])
+  );
+}
+
+/**
+ * 文本是否点名了这个别名：任一次出现既不在变体尾部（5090 Ti ≠ 5090），
+ * 纯数字别名也不与别的数字粘连（980 ∉ 9800X3D）。
+ */
+export function aliasMentionedIn(aliasNorm: string, text: NormalizedText): boolean {
+  for (let index = text.value.indexOf(aliasNorm); index >= 0; index = text.value.indexOf(aliasNorm, index + 1)) {
+    if (!isVariantTail(text.value.slice(index + aliasNorm.length)) && !digitAliasGlued(aliasNorm, text, index)) return true;
+  }
+  return false;
 }

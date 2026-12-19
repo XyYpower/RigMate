@@ -3,7 +3,7 @@ import type { StructuredIntent } from "@/contracts/design";
 import type { DesignProposal } from "@/contracts/design";
 import type { BuildItemCategory } from "@/domain/build/types";
 import type { RankedCandidate, VerifiedPriceFact } from "@/domain/catalog/ranking";
-import type { CandidateSummary } from "@/domain/catalog/ranking";
+import { unmatchedModelPhrases, type CandidateSummary } from "@/domain/catalog/ranking";
 import { generateDesignProposal } from "@/domain/design/proposal";
 import { composeCoherentPicks, namedPicksOf } from "@/domain/design/compose";
 import { TIER_SLACK } from "@/domain/design/budget-tiers";
@@ -95,6 +95,9 @@ export type DesignGenerationOrchestration = {
   pool: CandidateSummary[];
   /** 本次运行中被采纳的换件（模型提案或规则兜底），按采纳顺序 */
   repairs: readonly SwapRecord[];
+  /** 用户点名但目录里没有可用候选的型号短语（未收录，或资料不足过不了质量门）：
+   *  助手必须如实说明，不能悄悄换成别的型号 */
+  unavailableNamed: readonly string[];
 };
 
 export async function orchestrateDesignGeneration(input: {
@@ -210,6 +213,11 @@ export async function orchestrateDesignGeneration(input: {
     poolSize: pool.length,
     pool,
     repairs: [],
+    unavailableNamed: unmatchedModelPhrases({
+      pool,
+      entries: retrieved.entries,
+      queries: input.modelQueries ?? [],
+    }),
   };
 
   if (pool.length === 0) {
@@ -513,6 +521,7 @@ export async function orchestrateDesignGeneration(input: {
       poolSize: 0,
       pool: [],
       repairs: [],
+      unavailableNamed: [],
     };
   }
 }

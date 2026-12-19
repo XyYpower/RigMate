@@ -147,6 +147,49 @@ describe("助手叙述（AI 已配置但每次调用都失败）", () => {
     expect(messages[0]).toContain("好的");
   });
 
+  it("点名了目录里没有的型号：如实说明这次没用上，而不是悄悄换成别的；开搭前不做承诺", async () => {
+    const result = await service.createDesignRequest({ rawInput: "2 万预算，剪辑和游戏，机箱要用 追风者 P200A" });
+    expect(result.proposal).not.toBeNull();
+    const payloads = payloadsOf(result.request.id);
+    const messages = messagesOf(payloads);
+    const noticeIndex = messages.findIndex((text) => text.includes("「P200A」在目录里没有可用的条目"));
+    expect(noticeIndex).toBeGreaterThan(-1);
+    // 说明夹在「搭配结果」与「核验结论」之间
+    expect(messages[noticeIndex - 1]).toContain("搭配好了");
+    expect(messages[noticeIndex + 1]).toContain("我核验了");
+    // 没点名型号的请求：没有点名相关的说明
+    const plain = await service.createDesignRequest({ rawInput: "2 万预算，剪辑和游戏" });
+    const plainMessages = messagesOf(payloadsOf(plain.request.id));
+    expect(plainMessages.some((text) => text.includes("没有可用的条目"))).toBe(false);
+    expect(plainMessages.some((text) => text.includes("点名"))).toBe(false);
+  });
+
+  it("点名了目录里有的型号：方案用它，助手说明已优先采用", async () => {
+    const result = await service.createDesignRequest({ rawInput: "2 万预算，剪辑和游戏，显卡用 RTX 4070 SUPER" });
+    expect(result.proposal?.items.find((item) => item.category === "gpu")?.label).toContain("4070 SUPER");
+    const messages = messagesOf(payloadsOf(result.request.id));
+    const adoptedIndex = messages.findIndex((text) => text.includes("你点名的显卡「") && text.includes("已优先采用"));
+    expect(adoptedIndex).toBeGreaterThan(-1);
+    expect(messages[adoptedIndex - 1]).toContain("搭配好了");
+    expect(messages[adoptedIndex + 1]).toContain("我核验了");
+    expect(messages.some((text) => text.includes("没有可用的条目"))).toBe(false);
+  });
+
+  it("修订时点名了「已有硬件」类别里的型号：说明这类硬件不计入购置清单，不当没听见", async () => {
+    const created = await service.createDesignRequest({ rawInput: "2 万预算，剪辑和游戏" });
+    const before = payloadsOf(created.request.id).length;
+    const revised = await service.reviseDesign(created.request.id, { instruction: "我已有显卡，是 RTX 4070 SUPER" });
+    expect(revised.proposal?.items.some((item) => item.category === "gpu")).toBe(false);
+    const messages = messagesOf(payloadsOf(created.request.id).slice(before));
+    expect(messages.some((text) => text.includes("你提到的显卡「") && text.includes("目前按你已有的硬件处理"))).toBe(true);
+    // 没点名型号的修订：没有这句
+    const before2 = payloadsOf(created.request.id).length;
+    await service.reviseDesign(created.request.id, { instruction: "我已有电源" });
+    expect(
+      messagesOf(payloadsOf(created.request.id).slice(before2)).some((text) => text.includes("目前按你已有的硬件处理")),
+    ).toBe(false);
+  });
+
   it("信息不足先追问：没有助手叙述，问题本身由 question 事件承载", async () => {
     const result = await service.createDesignRequest({ rawInput: "主要玩游戏" });
     expect(result.proposal).toBeNull();

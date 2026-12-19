@@ -2,6 +2,7 @@ import type { DesignProposal, StructuredIntent } from "@/contracts/design";
 import { BUILD_CATEGORY_LABELS } from "@/domain/build/category-labels";
 import type { BuildItemCategory } from "@/domain/build/types";
 import { budgetTargetTiers } from "./budget-tiers";
+import { existingPartCategories } from "./revision";
 
 /**
  * 助手叙述（对话式会话）：纯模板、模型零参与。
@@ -47,8 +48,11 @@ export function narrateGoal(intent: NarrativeIntent): string {
       !intent.appearance.some((term) => CONSTRAINT_COVERED_BY_APPEARANCE[term]?.test(constraint)),
   );
   if (constraints.length > 0) facts.push(`另外${constraints.join("、")}`);
+  // 型号以字母 / 数字开头时与中文之间留一个空格（「已有的 RTX 4060 显卡」），纯中文类别词不留
+  const existingParts = joinPhrases(intent.existingParts);
+  const existingSpacing = /^[a-z0-9]/i.test(existingParts) ? " " : "";
   const existing =
-    intent.existingParts.length > 0 ? `已有的${joinPhrases(intent.existingParts)}会沿用，不重复配置。` : "";
+    intent.existingParts.length > 0 ? `已有的${existingSpacing}${existingParts}会沿用，不重复配置。` : "";
   const head = facts.length > 0 ? `明白：${facts.join("，")}。` : "明白。";
   return `${head}${existing}我现在开始搭配。`;
 }
@@ -66,14 +70,30 @@ function tierWord(tier: number): string {
   return TIER_WORDS.find((entry) => tier <= entry.max)?.word ?? "中端";
 }
 
-/** 预算怎么落地：有预算时说明按档位搭配；没有预算（或先追问）返回 null */
-export function narrateBudgetPlan(intent: Pick<StructuredIntent, "budgetCents" | "useCases">): string | null {
+/** 预算怎么落地：有预算时说明按档位搭配；没有预算（或先追问）返回 null。
+ *  沿用已有的核心硬件不提档位（显卡不用买，就不说"显卡放在高端"） */
+export function narrateBudgetPlan(
+  intent: Pick<StructuredIntent, "budgetCents" | "useCases" | "existingParts">,
+): string | null {
   const targets = budgetTargetTiers(intent);
   if (!targets || intent.budgetCents === null) return null;
-  const gpu = tierWord(targets.gpu);
-  const cpu = tierWord(targets.cpu);
-  const placement = gpu === cpu ? `显卡和处理器都放在${gpu}` : `显卡放在${gpu}、处理器放在${cpu}`;
-  return `按这个预算，我会把${placement}这个档位，其余配件围绕它们选兼容的。目录里有已审核价格的按价格算，没有的只按档位控制，不会猜价格。`;
+  const existing = new Set(existingPartCategories(intent.existingParts));
+  const gpu = existing.has("gpu") ? null : tierWord(targets.gpu);
+  const cpu = existing.has("cpu") ? null : tierWord(targets.cpu);
+  let plan: string;
+  if (gpu && cpu) {
+    plan =
+      gpu === cpu
+        ? `我会把显卡和处理器都放在${gpu}这个档位，其余配件围绕它们选兼容的。`
+        : `我会把显卡放在${gpu}、处理器放在${cpu}这个档位，其余配件围绕它们选兼容的。`;
+  } else if (gpu) {
+    plan = `处理器沿用你已有的，我会把显卡放在${gpu}这个档位，其余配件围绕它选兼容的。`;
+  } else if (cpu) {
+    plan = `显卡沿用你已有的，我会把处理器放在${cpu}这个档位，其余配件围绕它选兼容的。`;
+  } else {
+    plan = "显卡和处理器都沿用你已有的，我只搭配其余配件。";
+  }
+  return `按这个预算，${plan}目录里有已审核价格的按价格算，没有的只按档位控制，不会猜价格。`;
 }
 
 export function narrateComposition(input: {
@@ -161,6 +181,37 @@ export function narrateValidation(
 export function narrateRevisionAccepted(changes: readonly string[]): string {
   if (changes.length === 0) return "好的，我按新的要求重新搭配。";
   return `好的，${changes.join("；")}，我按这个重新搭配。`;
+}
+
+/** 被用户点名的条目（进了方案的，或落在"已有硬件"类别里的）：类别 + 给用户看的名字 */
+export type NamedItemNote = {
+  category: BuildItemCategory;
+  label: string;
+};
+
+function joinNamedItems(items: readonly NamedItemNote[]): string {
+  return items.map((item) => `${BUILD_CATEGORY_LABELS[item.category]}「${item.label}」`).join("、");
+}
+
+/** 点名的型号确实进了方案：说清楚是按点名选的（只说已经发生的事，不提前承诺） */
+export function narrateNamedAdopted(items: readonly NamedItemNote[]): string | null {
+  if (items.length === 0) return null;
+  return `你点名的${joinNamedItems(items)}已优先采用。`;
+}
+
+/**
+ * 修订时点了名"已有硬件"类别里的型号（已有显卡，又说"显卡用 RTX 4060"）：
+ * 这类硬件不计入购置清单，型号不会进方案——必须如实说明，不能当没听见。
+ */
+export function narrateNamedExisting(items: readonly NamedItemNote[]): string | null {
+  if (items.length === 0) return null;
+  return `你提到的${joinNamedItems(items)}目前按你已有的硬件处理，这次没有计入购置清单。`;
+}
+
+/** 点名但目录里没有可用条目的型号：如实说明这次没用上，不悄悄换成别的 */
+export function narrateUnavailableNamed(names: readonly string[]): string | null {
+  if (names.length === 0) return null;
+  return `你提到的${names.map((name) => `「${name}」`).join("")}在目录里没有可用的条目（未收录，或资料还不足以进方案），这次没有用上，先搭配了其他型号；想用的话可以在高级 DIY 里手动添加。`;
 }
 
 /** 助手的可失败步骤（与工具名解耦：服务层与前端各自映射到工具 id） */

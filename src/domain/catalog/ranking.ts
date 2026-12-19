@@ -2,7 +2,14 @@ import type { StructuredIntent } from "@/contracts/design";
 import type { BuildItemCategory } from "@/domain/build/types";
 import { requiredFieldsOf } from "./quality";
 import type { PublishStatus } from "./quality";
-import { aliasMatchBlockedByVariantTail, modelPhrases, normalizeModelText } from "./normalize";
+import {
+  aliasMentionedIn,
+  isVariantTail,
+  modelPhrases,
+  normalizeModelText,
+  normalizeModelTextWithSeparators,
+  type NormalizedText,
+} from "./normalize";
 import { decisionSpecsOf } from "./decision-specs";
 import { budgetTargetTiers, isTieredCategory, TIER_SLACK } from "@/domain/design/budget-tiers";
 import { isExcludedByDefault, resolveGeneration, type GenerationMatch } from "./generations";
@@ -245,6 +252,97 @@ export type CategoryRecallStats = {
   excludedByGeneration: number;
 };
 
+/** 候选的身份文本（型号名 / 中文名 / 别名，均规范化）：点名匹配只在这几段文本上进行 */
+function identityPartsOf(candidate: Pick<RankedCandidate, "name" | "nameZh" | "aliases">): string[] {
+  const nameZhNorm = candidate.nameZh ? normalizeModelText(candidate.nameZh) : "";
+  return [
+    normalizeModelText(candidate.name),
+    ...(nameZhNorm ? [nameZhNorm] : []),
+    ...candidate.aliases.map(normalizeModelText).filter((alias) => alias.length >= 2),
+  ];
+}
+
+/**
+ * 前缀命中的变体守卫（M3 型号变体消歧的另一半）：查询是候选型号的前缀、而后面紧跟变体词
+ * （RTX 4060 → RTX 4060 Ti、RTX 4070 → RTX 4070 SUPER）时不算命中——用户点名的是另一个变体。
+ * aliasMatchBlockedByVariantTail 守的是「别名出现在查询里」的方向，这里守「查询出现在候选名里」的方向。
+ */
+function prefixHitBlockedByVariantTail(partNorm: string, phraseNorm: string): boolean {
+  const index = partNorm.indexOf(phraseNorm);
+  if (index < 0) return false;
+  return isVariantTail(partNorm.slice(index + phraseNorm.length));
+}
+
+/** 查询短语是否点名了这个身份文本：全等，或带变体守卫的前缀命中（len≥4 防短查询误触发） */
+function partNamesPhrase(partNorm: string, phraseNorm: string): boolean {
+  return (
+    partNorm === phraseNorm ||
+    (phraseNorm.length >= 4 && partNorm.includes(phraseNorm) && !prefixHitBlockedByVariantTail(partNorm, phraseNorm))
+  );
+}
+
+/**
+ * 命中松紧：身份文本在查询短语之后还拖了多少字符（0 = 正好停在短语上）。
+ * 同是命中时贴得紧的是用户点名的那个（点名 245K：245K 排在 245KF 前）；没有命中记 +∞。
+ */
+function exactMatchSlack(identityParts: readonly string[], phraseNorm: string): number {
+  let slack = Number.POSITIVE_INFINITY;
+  for (const part of identityParts) {
+    const index = part.indexOf(phraseNorm);
+    if (index < 0 || !partNamesPhrase(part, phraseNorm)) continue;
+    slack = Math.min(slack, part.length - index - phraseNorm.length);
+  }
+  return slack;
+}
+
+/** 容量 / 功率 / 频率这类规格写法（128GB、1000W、6000MHz）：像型号短语，但不是在点名某个型号 */
+const SPEC_UNIT_SUFFIX = /(gb|tb|mhz|hz|w|g)$/;
+
+/** 还原用户打的大小写（短语抽取时会转小写）：「追风者 P200A」的说明里写 P200A 而不是 p200a；找不到就用小写形式 */
+function phraseAsTyped(phrase: string, queries: readonly string[]): string {
+  for (const query of queries) {
+    const index = query.toLowerCase().indexOf(phrase);
+    if (index >= 0) return query.slice(index, index + phrase.length);
+  }
+  return phrase;
+}
+
+/** 用户语句里「像型号」的短语：字母 + 至少 3 位连续数字（排除「3A」「2K」「WiFi 6」这类说法与规格单位） */
+export function modelLikePhrases(text: string): string[] {
+  return modelPhrases(text).filter((phrase) => {
+    const compact = phrase.replace(/[^a-z0-9]/g, "");
+    return /\d{3}/.test(compact) && !SPEC_UNIT_SUFFIX.test(compact);
+  });
+}
+
+/**
+ * 点名却没有可用候选的型号短语：候选池里没有任何点名桶候选的型号名 / 中文名 / 别名与它全等、
+ * 带守卫地前缀命中，或作为别名被它包含。供助手如实告诉用户「你点名的型号这次没用上」
+ * （未收录，或只有资料不足的条目而过不了质量门）——不悄悄换成别的型号。
+ */
+export function unmatchedModelPhrases(input: {
+  pool: readonly CandidateSummary[];
+  entries: readonly Pick<RankedCandidate, "id" | "name" | "nameZh" | "aliases">[];
+  queries: readonly string[];
+}): string[] {
+  const rawPhrases = [...new Set((input.queries ?? []).flatMap(modelLikePhrases))];
+  if (rawPhrases.length === 0) return [];
+  const namedIds = new Set(
+    input.pool
+      .filter((candidate) => candidate.bucket === "exact" || candidate.bucket === "alias")
+      .map((candidate) => candidate.canonicalId),
+  );
+  const parts = input.entries.filter((entry) => namedIds.has(entry.id)).flatMap(identityPartsOf);
+  const isNamed = (phrase: NormalizedText): boolean =>
+    parts.some(
+      (part) => partNamesPhrase(part, phrase.value) || (part.length >= 2 && aliasMentionedIn(part, phrase)),
+    );
+  return rawPhrases
+    .map(normalizeModelTextWithSeparators)
+    .filter((phrase) => !isNamed(phrase))
+    .map((phrase) => phraseAsTyped(phrase.value, input.queries));
+}
+
 /** 默认每类候选数（blueprint §5.4）；用户点名型号时扩到 RECALL_EXACT_K */
 export const RECALL_DEFAULT_K = 6;
 export const RECALL_EXACT_K = 20;
@@ -286,35 +384,42 @@ export function buildCategoryCandidates(input: {
     excludedByGeneration: 0,
   };
 
-  const phraseNorms = (input.queries ?? []).flatMap((query) => modelPhrases(query)).map(normalizeModelText);
+  // 规范化时保留「原文这里有没有分隔符」：纯数字别名粘在别的数字上不算点名（980 ∉ 9800X3D）
+  const phraseTexts = (input.queries ?? []).flatMap((query) => modelPhrases(query)).map(normalizeModelTextWithSeparators);
+  const phraseNorms = phraseTexts.map((text) => text.value);
   // 中文俗称没有字母+数字，不形成型号短语：中文名/中文别名匹配在整句规范化文本上进行
-  const queryNorms = (input.queries ?? []).map(normalizeModelText);
+  const queryTexts = (input.queries ?? []).map(normalizeModelTextWithSeparators);
+  const queryNorms = queryTexts.map((text) => text.value);
   const exactIds = new Set<string>();
   const namedIds = new Set<string>();
+  // exact 候选的命中松紧（见 exactMatchSlack）：同是命中时贴得紧的排前面
+  const exactSlack = new Map<string, number>();
   if (phraseNorms.length > 0 || queryNorms.length > 0) {
     for (const candidate of usable) {
-      const nameNorm = normalizeModelText(candidate.name);
+      const identityParts = identityPartsOf(candidate);
       const nameZhNorm = candidate.nameZh ? normalizeModelText(candidate.nameZh) : "";
-      const aliasNorms = candidate.aliases.map(normalizeModelText).filter((alias) => alias.length >= 2);
-      const identityParts = [nameNorm, ...(nameZhNorm ? [nameZhNorm] : []), ...aliasNorms];
       // exact：全等，或查询是型号全名的子串（前缀命中，launch-readiness §6.1；len≥4 防短查询误触发）
       const exactHit =
-        phraseNorms.some((phrase) => identityParts.some((part) => part === phrase || (phrase.length >= 4 && part.includes(phrase)))) ||
+        phraseNorms.some((phrase) => identityParts.some((part) => partNamesPhrase(part, phrase))) ||
         queryNorms.some((query) => identityParts.some((part) => part === query));
       if (exactHit) {
         exactIds.add(candidate.id);
         namedIds.add(candidate.id);
+        const slacks = phraseNorms
+          .map((phrase) => exactMatchSlack(identityParts, phrase))
+          .filter((slack) => Number.isFinite(slack));
+        exactSlack.set(candidate.id, slacks.length > 0 ? Math.min(...slacks) : 0);
         continue;
       }
       // alias：别名/中文名包含于查询（"换成 4070S""就想用七彩虹巡洋舰"）；
-      // 命中点尾部是变体 token（5090 Ti≠5090）时拒绝——M3 型号变体消歧
-      const containsAlias = (alias: string, text: string): boolean =>
-        text.includes(alias) && !aliasMatchBlockedByVariantTail(alias, text);
+      // 命中点尾部是变体（5090 Ti≠5090、7800X3D≠7800X）、纯数字别名粘在别的数字上（980 ∉ 9800X3D）时拒绝
+      const aliasNorms = candidate.aliases.map(normalizeModelText).filter((alias) => alias.length >= 2);
       const aliasHit =
         aliasNorms.some(
-          (alias) => phraseNorms.some((phrase) => containsAlias(alias, phrase)) || queryNorms.some((query) => containsAlias(alias, query)),
+          (alias) => phraseTexts.some((text) => aliasMentionedIn(alias, text)) || queryTexts.some((text) => aliasMentionedIn(alias, text)),
         ) ||
-        (nameZhNorm.length >= 2 && queryNorms.some((query) => query.includes(nameZhNorm)));
+        // 中文名被整句包含（"锐龙7 9800X" ⊂ "锐龙 7 9800X4D"？尾部是变体，同样拒绝）
+        (nameZhNorm.length >= 2 && queryTexts.some((text) => aliasMentionedIn(nameZhNorm, text)));
       if (aliasHit) {
         namedIds.add(candidate.id);
       }
@@ -332,8 +437,13 @@ export function buildCategoryCandidates(input: {
     }),
   );
 
-  // 桶序：exact → alias → ranked；桶内保持规则排序
-  const named = ranked.filter((candidate) => candidate.bucket !== "ranked");
+  // 桶序：exact → alias → ranked；alias 桶内保持规则排序，exact 桶内按命中松紧排（贴得紧的在前：
+  // 点名 245K 时 245K 排在 245KF 前，不靠排序运气）
+  const namedOrder = (candidate: CandidateSummary): number =>
+    candidate.bucket === "exact" ? (exactSlack.get(candidate.canonicalId) ?? 0) : Number.MAX_SAFE_INTEGER;
+  const named = ranked
+    .filter((candidate) => candidate.bucket !== "ranked")
+    .sort((a, b) => namedOrder(a) - namedOrder(b));
   const rankedAll = ranked.filter((candidate) => candidate.bucket === "ranked");
   // 默认池策略（世代表）：已被取代的平台 / 非消费级产品不占默认池名额；用户点名的不受影响；
   // 只有该类别能选的全是这类候选时才放开（唯一候选不能被召回层滤掉）

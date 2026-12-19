@@ -4,7 +4,10 @@ import {
   narrateBudgetPlan,
   narrateComposition,
   narrateGoal,
+  narrateNamedAdopted,
+  narrateNamedExisting,
   narrateRevisionAccepted,
+  narrateUnavailableNamed,
   narrateValidation,
   STEP_FAILURE_TEXT,
 } from "@/domain/design/narrative";
@@ -76,6 +79,11 @@ describe("narrateGoal：复述目标", () => {
     expect(text).toContain("希望低噪音");
     expect(text).not.toContain("优先安静");
   });
+
+  it("已有硬件带型号时，型号与中文之间留一个空格", () => {
+    expect(narrateGoal(intent({ existingParts: ["RTX 4060 显卡"] }))).toContain("已有的 RTX 4060 显卡会沿用");
+    expect(narrateGoal(intent({ existingParts: ["电源"] }))).toContain("已有的电源会沿用");
+  });
 });
 
 describe("narrateBudgetPlan：预算怎么落地", () => {
@@ -89,6 +97,18 @@ describe("narrateBudgetPlan：预算怎么落地", () => {
 
   it("没有预算就没有预算打法（预算缺失由意图阶段先追问）", () => {
     expect(narrateBudgetPlan(intent({ budgetCents: null }))).toBeNull();
+  });
+
+  it("沿用已有的核心硬件不提档位：显卡不用买，就不说「显卡放在高端」", () => {
+    const gpuExisting = narrateBudgetPlan(intent({ existingParts: ["RTX 4060 显卡"] }))!;
+    expect(gpuExisting).toContain("显卡沿用你已有的，我会把处理器放在中高端这个档位");
+    expect(gpuExisting).not.toContain("显卡放在");
+    const cpuExisting = narrateBudgetPlan(intent({ existingParts: ["处理器（已有）"] }))!;
+    expect(cpuExisting).toContain("处理器沿用你已有的，我会把显卡放在高端这个档位");
+    const bothExisting = narrateBudgetPlan(intent({ existingParts: ["显卡", "处理器"] }))!;
+    expect(bothExisting).toContain("显卡和处理器都沿用你已有的，我只搭配其余配件");
+    expect(bothExisting).toContain("不会猜价格");
+    expect(bothExisting).not.toMatch(/\d{3,}/);
   });
 });
 
@@ -180,6 +200,21 @@ describe("narrateRevisionAccepted / 失败说法", () => {
   it("复述这次调整；没有具体变化时也不编造", () => {
     expect(narrateRevisionAccepted(["预算调整为 4,000 元"])).toBe("好的，预算调整为 4,000 元，我按这个重新搭配。");
     expect(narrateRevisionAccepted([])).toBe("好的，我按新的要求重新搭配。");
+  });
+
+  it("点名相关只说已经确定的事：进了方案的说已优先采用；落在已有硬件类别里的说明不计入清单", () => {
+    const items = [{ category: "gpu" as const, label: "RTX 4060" }];
+    expect(narrateNamedAdopted([])).toBeNull();
+    expect(narrateNamedAdopted(items)).toBe("你点名的显卡「RTX 4060」已优先采用。");
+    expect(narrateNamedExisting([])).toBeNull();
+    expect(narrateNamedExisting(items)).toBe("你提到的显卡「RTX 4060」目前按你已有的硬件处理，这次没有计入购置清单。");
+  });
+
+  it("点名但目录没有可用条目的型号：如实说明这次没用上，不悄悄换成别的", () => {
+    expect(narrateUnavailableNamed([])).toBeNull();
+    const text = narrateUnavailableNamed(["p200a"])!;
+    expect(text).toContain("「p200a」在目录里没有可用的条目");
+    expect(text).toContain("这次没有用上");
   });
 
   it("异常与失败按统一说法替换，原始原因不被拿来当用户文案", () => {

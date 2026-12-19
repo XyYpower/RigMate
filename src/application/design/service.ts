@@ -50,7 +50,10 @@ import {
   narrateBudgetPlan,
   narrateComposition,
   narrateGoal,
+  narrateNamedAdopted,
+  narrateNamedExisting,
   narrateRevisionAccepted,
+  narrateUnavailableNamed,
   narrateValidation,
   STEP_FAILURE_TEXT,
 } from "@/domain/design/narrative";
@@ -59,7 +62,7 @@ import type { AgentPhase, AgentRuntimeEvent } from "@/application/agent/runtime-
 import { publishRigEvent } from "@/infra/events/design-event-bus";
 import { appendAgentEventLogEntry, nextAgentEventSeq } from "@/infra/db/repositories/agent-event-log-repository";
 import type { RigEnvelope, RigEvent } from "@/contracts/agent-events";
-import type { VerifiedPriceFact } from "@/domain/catalog/ranking";
+import { modelLikePhrases, type VerifiedPriceFact } from "@/domain/catalog/ranking";
 import type { BuildItemCategory } from "@/domain/build/types";
 
 function now(): string {
@@ -400,20 +403,59 @@ function recordGenerationOutcome(
   }
 }
 
-/** 方案落库前的收口：助手把搭配结果与核验结论说清楚（模型零参与的模板叙述） */
+/** 候选池里被用户点名（exact / alias 桶）的候选 */
+function isNamedCandidate(candidate: CandidateSummary): boolean {
+  return candidate.bucket === "exact" || candidate.bucket === "alias";
+}
+
+/**
+ * 方案落库前的收口：助手把搭配结果与核验结论说清楚（模型零参与的模板叙述）。
+ * 点名相关只说已经确定的事：进了方案的点名件说「已优先采用」；目录里没有可用条目的如实说明没用上；
+ * 修订时点名了「已有硬件」类别里的型号，说明这类硬件不计入购置清单。
+ */
 function narrateResult(
   emit: (payload: RigEvent) => void,
   runId: string,
   proposal: DesignProposal,
   outcome: DesignGenerationOrchestration,
   modelConfigured: boolean,
+  /** 本轮修订指令是否点了名型号（创建流程不传：已有硬件在复述目标时已经说明） */
+  instructionNamesModel = false,
 ): void {
   emit({
     runId,
     type: "message",
     text: narrateComposition({ proposal, modelConfigured, usedModelPath: outcome.usedModelPath }),
   });
+  const namedCandidates = outcome.pool.filter(isNamedCandidate);
+  const namedIds = new Set(namedCandidates.map((candidate) => candidate.canonicalId));
+  const adoptedNote = narrateNamedAdopted(
+    proposal.items
+      .filter((item) => item.catalogId !== undefined && namedIds.has(item.catalogId))
+      .map((item) => ({ category: item.category, label: item.displayName ?? item.label })),
+  );
+  if (adoptedNote) emit({ runId, type: "message", text: adoptedNote });
+  // 用户点名了目录里没有的型号：如实说明这次没用上（不悄悄换成别的型号）
+  const unavailableNote = narrateUnavailableNamed(outcome.unavailableNamed);
+  if (unavailableNote) emit({ runId, type: "message", text: unavailableNote });
+  if (instructionNamesModel) {
+    // 方案里没有某个类别 = 这一类按已有硬件沿用；点名了这一类里的型号要说清楚它不进清单
+    const presentCategories = new Set(proposal.items.map((item) => item.category));
+    const namedExisting = [...new Set(namedCandidates.map((candidate) => candidate.category))]
+      .filter((category) => !presentCategories.has(category))
+      .flatMap((category) => {
+        const candidate = namedCandidates.find((item) => item.category === category);
+        return candidate ? [{ category, label: candidate.name }] : [];
+      });
+    const existingNote = narrateNamedExisting(namedExisting);
+    if (existingNote) emit({ runId, type: "message", text: existingNote });
+  }
   emit({ runId, type: "message", text: narrateValidation(proposal, outcome.repairs) });
+}
+
+/** 用户语句里是否点了名型号（字母 + 至少 3 位数字的短语） */
+function namesAnyModel(queries: readonly string[]): boolean {
+  return queries.some((query) => modelLikePhrases(query).length > 0);
 }
 
 /** Runtime 判定不可回答（池空 / 候选不足 / grounding 阻断）：如实转为追问，绝不硬凑 */
@@ -1010,7 +1052,7 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
   const finalProposal: DesignProposal = { ...proposal, experienceAdvice: [] };
   events.push(event(run.id, "completed", "completed", revisionReadyMessage));
   // 助手把新版本说清楚：换了什么、价格有没有依据、核验结论如何（在方案卡出现之前）
-  narrateResult(emitRig, runId, finalProposal, outcome, Boolean(llmConfig));
+  narrateResult(emitRig, runId, finalProposal, outcome, Boolean(llmConfig), namesAnyModel([instruction]));
 
   saveDesignProposal(finalProposal);
   markProposalsReplaced(requestId, finalProposal.id);

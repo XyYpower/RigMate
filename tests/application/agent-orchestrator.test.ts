@@ -29,7 +29,8 @@ afterAll(async () => {
 });
 
 const CATEGORIES = ["cpu", "motherboard", "gpu", "ram", "storage", "psu", "cooler", "case"] as const;
-const INTENT = parseDesignIntent({ rawInput: "2 万预算，白色海景房，剪辑和游戏" });
+const INTENT_RAW = "2 万预算，白色海景房，剪辑和游戏";
+const INTENT = parseDesignIntent({ rawInput: INTENT_RAW });
 
 function attempt() {
   return createAgentAttempt({
@@ -204,6 +205,30 @@ describe("Agent 编排器（Phase 5）", () => {
     expect(anomaly?.message).toBe(STEP_FAILURE_TEXT.selection);
     expect(anomaly?.fallback?.reason).toContain("模型路径");
     expect(anomaly?.fallback?.from).toBe("test-model");
+  });
+
+  it("点名了目录里没有的型号：unavailableNamed 如实报出（助手据此说明），方案照常产出", async () => {
+    const outcome = await orchestrateDesignGeneration({
+      requestId: "00000000-0000-4000-8000-00000000a010",
+      intent: INTENT,
+      attempt: attempt(),
+      categories: [...CATEGORIES],
+      modelQueries: ["机箱要用 追风者 P200A"],
+      retrieve: fixtureRetrieve,
+    });
+    expect(outcome.status).toBe("ok");
+    expect(outcome.proposal?.items.length).toBe(8);
+    expect(outcome.unavailableNamed).toEqual(["P200A"]);
+    // 没有点名型号时不报（预算数字、用途说法都不是型号）
+    const plain = await orchestrateDesignGeneration({
+      requestId: "00000000-0000-4000-8000-00000000a011",
+      intent: INTENT,
+      attempt: attempt(),
+      categories: [...CATEGORIES],
+      modelQueries: [INTENT_RAW],
+      retrieve: fixtureRetrieve,
+    });
+    expect(plain.unavailableNamed).toEqual([]);
   });
 
   it("池空：empty_pool + EMPTY_CANDIDATE_POOL，不产出方案", async () => {
