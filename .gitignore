@@ -64,6 +64,7 @@ next-env.d.ts
 # AI 工具运行时状态
 .superpowers/
 .worktrees/
+.workbuddy/
 
 # ZCode 会话本地状态
 .zcode/
