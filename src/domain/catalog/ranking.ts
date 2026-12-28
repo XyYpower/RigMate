@@ -15,7 +15,7 @@ import { budgetTargetTiers, isTieredCategory, TIER_SLACK } from "@/domain/design
 import { allocateCategoryBudgets } from "@/domain/design/budget-allocation";
 import { existingPartCategories } from "@/domain/design/revision";
 import { isExcludedByDefault, resolveGeneration, type GenerationMatch } from "./generations";
-import { cnBrandMarketScore } from "./brands";
+import { cnBrandMarketScore, matchTier12Brand } from "./brands";
 
 /**
  * 目录候选检索与排序（内核恢复计划 Task B；M2 分桶召回）。
@@ -74,6 +74,8 @@ export type CandidateSummary = {
   /** 电商化展示/匹配元数据（可选，透传自目录条目） */
   color?: string | null;
   tags?: string[];
+  /** 运行时同芯片参考档位（仅排序/预算档位守卫使用，不写入 spec 或数据库） */
+  effectiveTier?: number;
 };
 
 /** 候选摘要可携带的来源等级：sourceIds 由应用层按证据链回填，领域层保持纯函数 */
@@ -175,6 +177,57 @@ function matchStructuredPreference(
   return null;
 }
 
+const REFERENCE_GPU_NAME_PATTERN = /\bFE\b|公版|Founders\s*Edition|参考规格/i;
+const CHIP_MAKER_ONLY = new Set(["NVIDIA", "AMD", "Intel"]);
+
+/**
+ * 是否为公版（FE）或无具体板卡品牌的芯片级参考卡：
+ * 大陆普通消费者买的是华硕/微星/技嘉/七彩虹/蓝宝石/索泰等非公国行零售卡，
+ * 默认推荐池应剔除公版与无品牌参考卡（用户主动点名仍可命中）。
+ */
+export function isReferenceOrFeGpu(
+  candidate: Pick<RankedCandidate, "category" | "name" | "nameZh" | "manufacturer">,
+): boolean {
+  if (candidate.category !== "gpu") return false;
+  const label = candidate.nameZh ?? candidate.name;
+  if (REFERENCE_GPU_NAME_PATTERN.test(candidate.name) || REFERENCE_GPU_NAME_PATTERN.test(label)) {
+    return true;
+  }
+  const brand = matchTier12Brand(candidate.manufacturer, label);
+  return brand === null || CHIP_MAKER_ONLY.has(brand.canonical);
+}
+
+function normalizeGpuChipKey(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.trim().toLowerCase().replace(/\s+/g, " ");
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/** 只读汇总同芯片参考档位/性能分（仅用于运行时排序，绝不回写 spec 或数据库） */
+function buildGpuChipRefMap(candidates: readonly RankedCandidate[]): Map<string, { tier?: number; perfScore?: number }> {
+  const map = new Map<string, { tier?: number; perfScore?: number }>();
+  for (const candidate of candidates) {
+    if (candidate.category !== "gpu") continue;
+    const key = normalizeGpuChipKey(candidate.spec["gpuChip"]);
+    if (!key) continue;
+    const tier = typeof candidate.spec["tier"] === "number" && Number.isFinite(candidate.spec["tier"])
+      ? candidate.spec["tier"]
+      : undefined;
+    const perfScore = typeof candidate.spec["perfScore"] === "number" && Number.isFinite(candidate.spec["perfScore"])
+      ? candidate.spec["perfScore"]
+      : undefined;
+    if (tier === undefined && perfScore === undefined) continue;
+    const prev = map.get(key);
+    if (!prev || (prev.tier === undefined && tier !== undefined) || (prev.perfScore === undefined && perfScore !== undefined)) {
+      map.set(key, {
+        tier: tier ?? prev?.tier,
+        perfScore: perfScore ?? prev?.perfScore,
+      });
+    }
+  }
+  return map;
+}
+
 export function rankCandidates(
   candidates: RankedCandidate[],
   intent: StructuredIntent,
@@ -186,17 +239,27 @@ export function rankCandidates(
   const budgetTargets = budgetTargetTiers(intent);
   const excludedCategories = existingPartCategories(intent.existingParts);
   const categoryBudgets = allocateCategoryBudgets(intent, excludedCategories);
+  const gpuChipRefs = buildGpuChipRefMap(candidates);
+  const effectiveTierOf = (candidate: RankedCandidate): number | undefined => {
+    const own = candidate.spec["tier"];
+    if (typeof own === "number" && Number.isFinite(own)) return own;
+    if (candidate.category !== "gpu") return undefined;
+    const key = normalizeGpuChipKey(candidate.spec["gpuChip"]);
+    return key ? gpuChipRefs.get(key)?.tier : undefined;
+  };
+  const effectivePerfOf = (candidate: RankedCandidate): number => {
+    const own = candidate.spec["perfScore"];
+    if (typeof own === "number" && Number.isFinite(own) && own > 0) return own;
+    if (candidate.category !== "gpu") return 0;
+    const key = normalizeGpuChipKey(candidate.spec["gpuChip"]);
+    const ref = key ? gpuChipRefs.get(key)?.perfScore : undefined;
+    return typeof ref === "number" && Number.isFinite(ref) && ref > 0 ? ref : 0;
+  };
   // perf_score 归一化基准：类目内最大值（数据集口径：定序用，非跑分原值）
-  const maxPerf = Math.max(
-    0,
-    ...candidates.map((candidate) => {
-      const value = candidate.spec["perfScore"];
-      return typeof value === "number" && Number.isFinite(value) ? value : 0;
-    }),
-  );
+  const maxPerf = Math.max(0, ...candidates.map(effectivePerfOf));
   const perfBonusOf = (candidate: RankedCandidate): number => {
-    const value = candidate.spec["perfScore"];
-    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || maxPerf === 0) return 0;
+    const value = effectivePerfOf(candidate);
+    if (value <= 0 || maxPerf === 0) return 0;
     return Math.round((value / maxPerf) * 10);
   };
 
@@ -245,8 +308,8 @@ export function rankCandidates(
       } else if (price !== null) {
         reasons.push(`已有已审核价格 ¥${(price.priceCents / 100).toLocaleString("zh-CN")}（未设预算，不参与预算排序）`);
       } else if (intent.budgetCents !== null) {
-        // 没有已审核价格：预算改用目录档位落地（经验口径，只定档不定价）
-        const tier = candidate.spec["tier"];
+        // 没有已审核价格：预算改用目录档位落地（经验口径，只定档不定价；非公显卡只读参考同芯片档位）
+        const tier = effectiveTierOf(candidate);
         const target = budgetTargets && isTieredCategory(candidate.category) ? budgetTargets[candidate.category] : undefined;
         if (typeof tier === "number" && Number.isFinite(tier) && target !== undefined) {
           const delta = tier - target;
@@ -305,10 +368,13 @@ export function rankCandidates(
       }
 
       const perfBonus = perfBonusOf(candidate);
+      const effectiveTier = effectiveTierOf(candidate);
+      const effectivePerf = effectivePerfOf(candidate);
       if (perfBonus > 0) {
+        reasons.push(
+          `性能分 ${effectivePerf}${typeof effectiveTier === "number" ? ` · 档位 ${effectiveTier}/10` : ""}（相对定序）`,
+        );
         score += perfBonus;
-        const tier = candidate.spec["tier"];
-        reasons.push(`性能分 ${candidate.spec["perfScore"]}${typeof tier === "number" ? ` · 档位 ${tier}/10` : ""}（相对定序）`);
       }
 
       // 世代：只读 spec 的结构化字段（chipset / socket / gpuChip），解析不到就是中性，不猜
@@ -326,8 +392,7 @@ export function rankCandidates(
         if (brandRank.tier === "overseas") reasons.push("海外/国内小众品牌（默认靠后）");
       }
 
-      const rawPerf = candidate.spec["perfScore"];
-      const perfScore = typeof rawPerf === "number" && Number.isFinite(rawPerf) ? rawPerf : -1;
+      const perfScore = effectivePerf > 0 ? effectivePerf : -1;
 
       return {
         canonicalId: candidate.id,
@@ -343,6 +408,7 @@ export function rankCandidates(
         generation,
         ...(candidate.color !== undefined ? { color: candidate.color } : {}),
         ...(candidate.tags ? { tags: candidate.tags } : {}),
+        ...(typeof effectiveTier === "number" ? { effectiveTier } : {}),
         __score: score,
         __perf: perfScore,
       };
@@ -580,8 +646,19 @@ export function buildCategoryCandidates(input: {
   // 默认池策略（世代表）：已被取代的平台 / 非消费级产品不占默认池名额；用户点名的不受影响；
   // 只有该类别能选的全是这类候选时才放开（唯一候选不能被召回层滤掉）
   const rankedEligible = rankedAll.filter((candidate) => !isExcludedByDefault(candidate.generation));
-  const rest = rankedEligible.length > 0 ? rankedEligible : rankedAll;
-  stats.excludedByGeneration = rankedAll.length - rest.length;
+  const afterGen = rankedEligible.length > 0 ? rankedEligible : rankedAll;
+  // 显卡默认池策略：大陆普通用户优先推荐有具体品牌的非公零售卡，剔除 FE 公版与无品牌参考卡；
+  // 全池只有参考卡时（如测试 fixture）自动放开，用户主动点名不受限
+  let rest = afterGen;
+  if (input.category === "gpu") {
+    const usableById = new Map(usable.map((entry) => [entry.id, entry] as const));
+    const brandedAib = afterGen.filter((candidate) => {
+      const entry = usableById.get(candidate.canonicalId);
+      return entry ? !isReferenceOrFeGpu(entry) : true;
+    });
+    if (brandedAib.length > 0) rest = brandedAib;
+  }
+  stats.excludedByGeneration = rankedAll.length - afterGen.length;
   const k = namedIds.size > 0 ? RECALL_EXACT_K : RECALL_DEFAULT_K;
   const pooledList = [...named, ...rest].slice(0, k);
 

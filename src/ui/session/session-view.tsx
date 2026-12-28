@@ -32,14 +32,14 @@ export function DesignSessionView({ requestId }: { requestId: string }) {
     if (ok) setRevision("");
   }
 
-  async function acceptProposal(proposalId: string) {
+  async function acceptProposal(proposalId: string, allowConflicts = false) {
     setAccepting(true);
     setAcceptError(null);
     try {
       const response = await fetch(`/api/design/${proposalId}/accept`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ allowConflicts }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "接受方案失败。");
@@ -117,6 +117,7 @@ export function DesignSessionView({ requestId }: { requestId: string }) {
                 accepting={accepting}
                 conflictBlocked={proposal.compatibility.status === "conflict"}
                 onAccept={() => void acceptProposal(proposal.id)}
+                onOpenDiy={() => void acceptProposal(proposal.id, true)}
                 workbenchHref={workbenchHref}
               />
             ))}

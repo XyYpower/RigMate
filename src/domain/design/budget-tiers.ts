@@ -82,14 +82,14 @@ export function budgetTargetTiers(intent: Pick<StructuredIntent, "budgetCents" |
  * 电源/散热器没有数字档位，只按价格判断。
  */
 export function isOverBudget(
-  candidate: { category: string; priceCents: number | null; spec: Record<string, unknown> },
+  candidate: { category: string; priceCents: number | null; spec: Record<string, unknown>; effectiveTier?: number },
   intent: Pick<StructuredIntent, "budgetCents" | "useCases">,
 ): boolean {
   if (intent.budgetCents === null || intent.budgetCents <= 0) return false;
   if (candidate.priceCents !== null) return candidate.priceCents > intent.budgetCents;
   if (!isTieredCategory(candidate.category)) return false;
   const targets = budgetTargetTiers(intent);
-  const tier = candidate.spec["tier"];
+  const tier = candidate.spec["tier"] ?? candidate.effectiveTier;
   if (!targets || typeof tier !== "number" || !Number.isFinite(tier)) return false;
   return tier > targets[candidate.category] + TIER_SLACK;
 }

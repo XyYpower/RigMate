@@ -154,8 +154,8 @@ describe("点名匹配：前缀命中的变体守卫与未命中说明", () => {
     entryOf({ id: "gpu-4060ti-8g", name: "RTX 4060 Ti 8GB", aliases: ["4060 Ti 8GB"], spec: { tier: 5, perfScore: 68 } }),
     entryOf({ id: "gpu-5080-fe", name: "RTX 5080 FE 公版（16GB）", aliases: ["5080 FE"], spec: { tier: 9, perfScore: 175 } }),
     // 只有资料不足的条目：过不了质量门，等于没有可用候选
-    { ...entryOf({ id: "case-p200a", name: "Phanteks Eclipse P200A Performance", aliases: ["P200A"] }), qualityStatus: "partial" },
-    entryOf({ id: "case-flux", name: "安钛克 FLUX", aliases: ["flux"], spec: { tier: 6 } }),
+    { ...entryOf({ id: "case-p200a", category: "case", name: "Phanteks Eclipse P200A Performance", aliases: ["P200A"] }), qualityStatus: "partial" },
+    entryOf({ id: "case-flux", category: "case", name: "安钛克 FLUX", aliases: ["flux"], spec: { tier: 6 } }),
     // 纯数字别名：不能粘在更长的型号里命中
     entryOf({ id: "gpu-980", name: "GTX 980", aliases: ["GTX 980", "980"], spec: { tier: 3 } }),
     // 处理器：身份文本是中文名 + 一组别名（取自真实目录的别名形态）

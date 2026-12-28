@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cnBrandMarketScore } from "@/domain/catalog/brands";
-import { buildCategoryCandidates, rankCandidates, type RankedCandidate } from "@/domain/catalog/ranking";
+import { buildCategoryCandidates, isReferenceOrFeGpu, rankCandidates, type RankedCandidate } from "@/domain/catalog/ranking";
 
 const INTENT = {
   budgetCents: 1_500_000,
@@ -82,5 +82,76 @@ describe("中国大陆主流品牌优先排序", () => {
     expect(cnBrandMarketScore("case", "Lian Li", "联力 O11").tier).toBe("cn_tier1");
     expect(cnBrandMarketScore("storage", "Sabrent", "Sabrent Rocket 4").tier).toBe("overseas");
     expect(cnBrandMarketScore("storage", "Samsung", "三星 990 PRO").tier).toBe("cn_tier1");
+  });
+
+  it("显卡默认池剔除 FE 公版与无品牌参考卡，推具体品牌非公卡并继承同芯片档位参考", () => {
+    const gpus: RankedCandidate[] = [
+      {
+        id: "hw-gpu-nv-5080-fe",
+        category: "gpu",
+        name: "RTX 5080 FE 公版（16GB）",
+        aliases: ["5080 FE"],
+        spec: { gpuChip: "RTX 5080", lengthMm: 304, tdpWatts: 360, pcie8pin: 0, twelveVhpwr: 1, tier: 9, perfScore: 140 },
+        qualityStatus: "supported",
+      },
+      {
+        id: "hw-gpu-nv-5070",
+        category: "gpu",
+        name: "RTX 5070",
+        aliases: [],
+        spec: { gpuChip: "RTX 5070", lengthMm: 242, tdpWatts: 250, pcie8pin: 0, twelveVhpwr: 1, tier: 8, perfScore: 100 },
+        qualityStatus: "supported",
+      },
+      {
+        id: "bc-asus-5070",
+        category: "gpu",
+        name: "ASUS TUF Gaming GeForce RTX 5070 OC",
+        aliases: [],
+        manufacturer: "ASUS",
+        spec: { gpuChip: "RTX 5070", lengthMm: 329, tdpWatts: 250, pcie8pin: 0, twelveVhpwr: 1 },
+        qualityStatus: "supported",
+      },
+      {
+        id: "bc-msi-5080",
+        category: "gpu",
+        name: "MSI GeForce RTX 5080 GAMING TRIO OC",
+        aliases: [],
+        manufacturer: "MSI",
+        spec: { gpuChip: "RTX 5080", lengthMm: 338, tdpWatts: 360, pcie8pin: 0, twelveVhpwr: 1 },
+        qualityStatus: "supported",
+      },
+    ];
+    expect(isReferenceOrFeGpu(gpus[0]!)).toBe(true);
+    expect(isReferenceOrFeGpu(gpus[1]!)).toBe(true);
+    expect(isReferenceOrFeGpu(gpus[2]!)).toBe(false);
+    expect(isReferenceOrFeGpu(gpus[3]!)).toBe(false);
+
+    // 默认池只返回有具体品牌的非公卡，且 1.5 万游戏（目标 gpu 9 档）优选 RTX 5080 非公卡
+    const { candidates } = buildCategoryCandidates({
+      entries: gpus,
+      category: "gpu",
+      intent: INTENT,
+    });
+    expect(candidates.map((c) => c.canonicalId)).toEqual(["bc-msi-5080", "bc-asus-5070"]);
+    expect(candidates[0]!.effectiveTier).toBe(9);
+    expect(candidates[1]!.effectiveTier).toBe(8);
+
+    // 全池只有参考规格卡时安全降级不空池
+    const onlyRef = buildCategoryCandidates({
+      entries: [gpus[0]!, gpus[1]!],
+      category: "gpu",
+      intent: INTENT,
+    });
+    expect(onlyRef.candidates.length).toBe(2);
+
+    // 用户主动点名公版时仍可命中
+    const namedFe = buildCategoryCandidates({
+      entries: gpus,
+      category: "gpu",
+      intent: INTENT,
+      queries: ["RTX 5080 FE"],
+    });
+    expect(namedFe.candidates[0]!.canonicalId).toBe("hw-gpu-nv-5080-fe");
+    expect(namedFe.candidates[0]!.bucket).toBe("exact");
   });
 });

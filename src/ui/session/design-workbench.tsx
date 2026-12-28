@@ -338,7 +338,14 @@ export function DesignWorkbenchView() {
                 >
                   {accepting ? "正在保存并检查…" : "接受这一版"}<ArrowRight size={14} aria-hidden />
                 </button>
-                <Link className="button secondary" href={`/diy`}>进入高级 DIY</Link>
+                <button
+                  className="button secondary"
+                  type="button"
+                  onClick={() => void acceptProposal(true)}
+                  disabled={accepting}
+                >
+                  {accepting ? "正在打开 DIY…" : "进入高级 DIY"}
+                </button>
               </>
             )}
             {message && <p className="form-feedback" role="status">{message}</p>}

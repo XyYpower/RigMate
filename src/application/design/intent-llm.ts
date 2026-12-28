@@ -161,10 +161,48 @@ const CATEGORIES: BuildItemCategory[] = ["cpu", "motherboard", "gpu", "ram", "st
 export const CATALOG_SELECTION_PROMPT_VERSION = getAgentPrompt("catalog-selection").version;
 const CATALOG_SELECTION_SYSTEM_PROMPT = getAgentPrompt("catalog-selection").system;
 
+/**
+ * 长 ID 短码双向映射：BuildCores 条目 ID 为 39 位随机 UUID（bc-<uuid>），
+ * 轻量模型直出 JSON 时极易抄错一两位十六进制字符，触发严格白名单拒绝。
+ * 超过 24 字符的 ID 在 Prompt 中改为短码（如 p-gpu-1），返回后再确定性还原并过严格守卫。
+ */
+export const COMPACT_ID_THRESHOLD = 24;
+
+export function createCompactSelectionIds(candidates: readonly CandidateSummary[]): {
+  promptIdOf: (canonicalId: string) => string;
+  resolvePromptId: (returnedId: string) => string;
+} {
+  const toPrompt = new Map<string, string>();
+  const toCanonical = new Map<string, string>();
+  const categoryCount = new Map<BuildItemCategory, number>();
+  for (const candidate of candidates) {
+    if (candidate.canonicalId.length <= COMPACT_ID_THRESHOLD) {
+      toPrompt.set(candidate.canonicalId, candidate.canonicalId);
+      toCanonical.set(candidate.canonicalId, candidate.canonicalId);
+      continue;
+    }
+    const next = (categoryCount.get(candidate.category) ?? 0) + 1;
+    categoryCount.set(candidate.category, next);
+    const shortId = `p-${candidate.category}-${next}`;
+    toPrompt.set(candidate.canonicalId, shortId);
+    toCanonical.set(shortId, candidate.canonicalId);
+    // 若模型仍原样抄写了长 ID，也允许精确还原
+    toCanonical.set(candidate.canonicalId, candidate.canonicalId);
+  }
+  return {
+    promptIdOf: (canonicalId) => toPrompt.get(canonicalId) ?? canonicalId,
+    resolvePromptId: (returnedId) => {
+      const trimmed = returnedId.trim();
+      return toCanonical.get(trimmed) ?? trimmed;
+    },
+  };
+}
+
 /** 候选摘要 → 模型提示词：只透出 Task B 产出的有限字段，不暴露数据库或全量目录 */
 export function renderCatalogSelectionPrompt(input: {
   intent: StructuredIntent;
   candidates: readonly CandidateSummary[];
+  promptIdOf?: (canonicalId: string) => string;
 }): string {
   // 预算目标档位（budget-tiers）：提示词与守卫（tierCap）用同一张表——模型越线的选择会被忽略
   const targets = budgetTargetTiers(input.intent);
@@ -181,6 +219,7 @@ export function renderCatalogSelectionPrompt(input: {
   const categoryBudgetNote = categoryBudgets
     ? `\n品类参考预算（categoryBudgets，单位：分，有已审核价格时参考此分配并控制整机合价）：${JSON.stringify(categoryBudgets)}`
     : "";
+  const mapId = input.promptIdOf ?? ((id: string) => id);
   return (
     `用户意图：${JSON.stringify(input.intent)}` +
     `\n场景装机策略（scenarioGuidance）：${JSON.stringify(scenarioGuidance)}` +
@@ -189,7 +228,7 @@ export function renderCatalogSelectionPrompt(input: {
     categoryBudgetNote +
     `\n可选候选（均已通过质量门）：${JSON.stringify(
       input.candidates.map((candidate) => ({
-        catalogId: candidate.canonicalId,
+        catalogId: mapId(candidate.canonicalId),
         category: candidate.category,
         name: candidate.name,
         qualityStatus: candidate.qualityStatus,
@@ -226,7 +265,7 @@ function exceedsTierCap(entry: CandidateSummary, tierCap: Partial<Record<BuildIt
   if (entry.priceCents !== null) return false;
   if (entry.bucket === "exact" || entry.bucket === "alias") return false;
   const cap = tierCap[entry.category];
-  const tier = entry.spec["tier"];
+  const tier = entry.spec["tier"] ?? entry.effectiveTier;
   if (cap === undefined || typeof tier !== "number" || !Number.isFinite(tier)) return false;
   return tier > cap;
 }
@@ -280,17 +319,26 @@ export async function selectCatalogCandidatesWithLlm(input: {
   /** 输出 token 硬顶（含思考）：按调用类型给足预算，封死滥用输出面 */
   maxTokens?: number;
 }): Promise<LlmJsonResult<CatalogSelection>> {
+  const idMap = createCompactSelectionIds(input.candidates);
   const result = await completeJson({
     config: input.config,
     system: CATALOG_SELECTION_SYSTEM_PROMPT,
-    user: renderCatalogSelectionPrompt(input),
+    user: renderCatalogSelectionPrompt({ ...input, promptIdOf: idMap.promptIdOf }),
     schema: llmSelectionOutputSchema,
     ...(input.thinking ? { thinking: input.thinking } : {}),
     ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     fetchImpl: input.fetchImpl,
   });
   if (!result.ok) return result;
-  return validateSelectionOutput(input.candidates, result.data.selections, budgetTierCap(input.intent));
+  const resolvedSelections = result.data.selections.map((selection) => ({
+    ...selection,
+    catalogId: idMap.resolvePromptId(selection.catalogId),
+  }));
+  const validated = validateSelectionOutput(input.candidates, resolvedSelections, budgetTierCap(input.intent));
+  if (!validated.ok) {
+    console.warn("[design] 选件守卫拒绝模型输出：", JSON.stringify(result.data.selections));
+  }
+  return validated;
 }
 
 // ---- 检查结果驱动的换件（next-phase：检查 → 模型换件 → 再检查 有限迭代）----
@@ -308,10 +356,12 @@ export function renderSwapPrompt(input: {
   findings: ReadonlyArray<{ ruleId: string; status: string; conclusion: string; suggestedAction: string }>;
   currentItem: { category: BuildItemCategory; label: string; spec: Record<string, unknown> };
   candidates: readonly CandidateSummary[];
+  promptIdOf?: (canonicalId: string) => string;
 }): string {
+  const mapId = input.promptIdOf ?? ((id: string) => id);
   return `兼容检查发现：${JSON.stringify(input.findings)}\n被点名部件：${JSON.stringify(input.currentItem)}\n该类别可选替换（均已通过质量门）：${JSON.stringify(
     input.candidates.map((candidate) => ({
-      catalogId: candidate.canonicalId,
+      catalogId: mapId(candidate.canonicalId),
       name: candidate.name,
       qualityStatus: candidate.qualityStatus,
       decisionSpecs: candidate.decisionSpecs ?? candidate.spec,
@@ -353,18 +403,20 @@ export async function proposeSwapWithLlm(input: {
   /** 输出 token 硬顶（含思考）：按调用类型给足预算，封死滥用输出面 */
   maxTokens?: number;
 }): Promise<LlmJsonResult<SwapProposal | null>> {
+  const idMap = createCompactSelectionIds(input.candidates);
   const result = await completeJson({
     config: input.config,
     system: SWAP_SYSTEM_PROMPT,
-    user: renderSwapPrompt(input),
+    user: renderSwapPrompt({ ...input, promptIdOf: idMap.promptIdOf }),
     schema: llmSwapOutputSchema,
     ...(input.thinking ? { thinking: input.thinking } : {}),
     ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     fetchImpl: input.fetchImpl,
   });
   if (!result.ok) return result;
-  const selection = result.data.selections[0];
-  if (!selection) return { ok: true, data: null };
+  const rawSelection = result.data.selections[0];
+  if (!rawSelection) return { ok: true, data: null };
+  const selection = { ...rawSelection, catalogId: idMap.resolvePromptId(rawSelection.catalogId) };
   if (selection.category !== input.currentItem.category) {
     return { ok: false, reason: "换件提案的类别与被点名部件不符" };
   }

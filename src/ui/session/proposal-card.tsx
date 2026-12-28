@@ -19,6 +19,7 @@ export function ProposalCard({
   accepting,
   conflictBlocked,
   onAccept,
+  onOpenDiy,
   workbenchHref,
 }: {
   proposal: DesignProposal;
@@ -26,6 +27,7 @@ export function ProposalCard({
   accepting: boolean;
   conflictBlocked: boolean;
   onAccept: () => void;
+  onOpenDiy: () => void;
   workbenchHref: string;
 }) {
   const compatibility = proposal.compatibility;
@@ -71,7 +73,9 @@ export function ProposalCard({
             <button className="button primary" type="button" onClick={onAccept} disabled={accepting || conflictBlocked}>
               {accepting ? "正在保存并检查…" : "接受这一版"}<ArrowRight size={14} aria-hidden />
             </button>
-            <Link className="button secondary" href="/diy">进入高级 DIY</Link>
+            <button className="button secondary" type="button" onClick={onOpenDiy} disabled={accepting}>
+              {accepting ? "正在打开 DIY…" : "进入高级 DIY"}
+            </button>
           </>
         ) : (
           <span className="session-proposal-history-note">正在查看历史版本，切回最新版后可继续修改</span>

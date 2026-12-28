@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   budgetTierCap,
+  createCompactSelectionIds,
   proposeSwapWithLlm,
   renderCatalogSelectionPrompt,
   selectCatalogCandidatesWithLlm,
@@ -215,5 +216,54 @@ describe("预算档位守卫（selection-v2：提示词 + tierCap 兜底）", ()
       fetchImpl: llmFetchWith('{"selections":[{"category":"gpu","catalogId":"gpu-tier7","reason":"解决冲突"}]}'),
     });
     expect(withinCap).toEqual({ ok: true, data: { category: "gpu", catalogId: "gpu-tier7", reason: "解决冲突" } });
+  });
+});
+
+describe("长 UUID 短码双向映射（防轻量模型抄错 ID）", () => {
+  it("超长 bc-<uuid> 在 Prompt 中压缩为短码，回传后确定性还原，伪造短码仍拒绝", async () => {
+    const longId = "bc-1b972811-85ab-49e9-a554-01c68dbc32e9";
+    const pool: CandidateSummary[] = [
+      {
+        canonicalId: longId,
+        category: "gpu",
+        name: "ASUS TUF RTX 5070",
+        spec: { lengthMm: 305, tdpWatts: 250 },
+        qualityStatus: "supported",
+        sourceIds: [],
+        missingFields: [],
+        priceCents: null,
+        retrievalReasons: [],
+      },
+    ];
+    const idMap = createCompactSelectionIds(pool);
+    expect(idMap.promptIdOf(longId)).toBe("p-gpu-1");
+    expect(idMap.resolvePromptId("p-gpu-1")).toBe(longId);
+
+    const prompt = renderCatalogSelectionPrompt({
+      intent: { budgetCents: 1_000_000, useCases: ["游戏"], appearance: [], existingParts: [], constraints: [], region: "中国大陆" },
+      candidates: pool,
+      promptIdOf: idMap.promptIdOf,
+    });
+    expect(prompt).toContain('"catalogId":"p-gpu-1"');
+    expect(prompt).not.toContain(longId);
+
+    const ok = await selectCatalogCandidatesWithLlm({
+      intent: { budgetCents: 1_000_000, useCases: ["游戏"], appearance: [], existingParts: [], constraints: [], region: "中国大陆" },
+      candidates: pool,
+      config,
+      fetchImpl: llmFetchWith('{"selections":[{"category":"gpu","catalogId":"p-gpu-1","reason":"品牌非公卡"}]}'),
+    });
+    expect(ok).toEqual({
+      ok: true,
+      data: { selectedIds: { gpu: longId }, rationaleByCategory: { gpu: "品牌非公卡" } },
+    });
+
+    const forged = await selectCatalogCandidatesWithLlm({
+      intent: { budgetCents: 1_000_000, useCases: ["游戏"], appearance: [], existingParts: [], constraints: [], region: "中国大陆" },
+      candidates: pool,
+      config,
+      fetchImpl: llmFetchWith('{"selections":[{"category":"gpu","catalogId":"p-gpu-999","reason":"伪造"}]}'),
+    });
+    expect(forged.ok).toBe(false);
   });
 });
