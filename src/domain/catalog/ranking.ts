@@ -203,7 +203,11 @@ export function isReferenceOrFeGpu(
 
 function normalizeGpuChipKey(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const cleaned = value.trim().toLowerCase().replace(/\s+/g, " ");
+  const cleaned = value
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/(\d+)\s+gb\b/g, "$1gb");
   return cleaned.length > 0 ? cleaned : null;
 }
 
@@ -243,6 +247,7 @@ export function rankCandidates(
   const budgetTargets = budgetTargetTiers(intent);
   const excludedCategories = existingPartCategories(intent.existingParts);
   const categoryBudgets = allocateCategoryBudgets(intent, excludedCategories);
+  const isLocalAi = intent.useCases.some((u) => /本地部署|大模型|深度学习|炼丹|ollama|comfyui|ai\s*本地/i.test(u));
   const gpuChipRefs = buildGpuChipRefMap(candidates);
   const effectiveTierOf = (candidate: RankedCandidate): number | undefined => {
     const own = candidate.spec["tier"];
@@ -410,6 +415,104 @@ export function rankCandidates(
         score += brandRank.score;
         if (brandRank.tier === "cn_tier1") reasons.push("国内一线主流品牌");
         if (brandRank.tier === "overseas") reasons.push("海外/国内小众品牌（默认靠后）");
+      }
+
+      // 本地大模型场景：显存容量 + NVIDIA CUDA + 64GB 大内存硬权重
+      if (isLocalAi && candidate.category === "gpu") {
+        const vramGb = typeof candidate.spec["vramGb"] === "number" && Number.isFinite(candidate.spec["vramGb"])
+          ? candidate.spec["vramGb"]
+          : null;
+        if (vramGb !== null) {
+          if (vramGb >= 24) {
+            score += 18;
+            reasons.push("超大显存（≥24GB），非常适合本地大模型");
+          } else if (vramGb >= 16) {
+            score += 14;
+            reasons.push("大显存（≥16GB），适合本地大模型部署");
+          } else if (vramGb <= 8) {
+            score -= 18;
+            reasons.push("显存偏小（≤8GB），不适合本地大模型");
+          }
+        }
+        const chipLabel = `${String(candidate.spec["gpuChip"] ?? "")} ${candidate.name}`;
+        if (/\brtx\b|\bgeforce\b/i.test(chipLabel)) {
+          score += 8;
+          reasons.push("NVIDIA CUDA 生态优先");
+        }
+      }
+      if (isLocalAi && candidate.category === "ram") {
+        const capGb = typeof candidate.spec["capacityGb"] === "number" && Number.isFinite(candidate.spec["capacityGb"])
+          ? candidate.spec["capacityGb"]
+          : null;
+        if (capGb !== null) {
+          if (intent.budgetCents === null || intent.budgetCents >= 800_000) {
+            if (capGb >= 64) {
+              score += 18;
+              reasons.push("64GB+ 大内存，支撑本地大模型加载与权重卸载");
+            } else if (capGb <= 16) {
+              score -= 18;
+              reasons.push("16GB 内存偏小，不适合本地大模型");
+            }
+          } else if (capGb >= 32) {
+            score += 10;
+            reasons.push("32GB 内存，满足入门本地模型");
+          }
+        }
+      }
+
+      // 无价格时按预算约束电源瓦数与认证溢价（避免 1 万预算推 1000W/1600W 钛金旗舰电源）
+      if (candidate.category === "psu" && price === null && intent.budgetCents !== null) {
+        const yuan = intent.budgetCents / 100;
+        const watts = typeof candidate.spec["ratedWatts"] === "number" && Number.isFinite(candidate.spec["ratedWatts"])
+          ? candidate.spec["ratedWatts"]
+          : null;
+        const ratingText = `${String(candidate.spec["rating"] ?? "")} ${candidate.name} ${candidate.nameZh ?? ""}`.toLowerCase();
+        const isTitanium = /titanium|钛金/.test(ratingText);
+        const isPlatinum = /platinum|白金/.test(ratingText);
+        const isGold = /gold|金牌/.test(ratingText);
+        if (yuan < 7000) {
+          if (watts !== null && watts >= 500 && watts <= 650) {
+            score += 8;
+            reasons.push("电源瓦数贴合预算");
+          } else if (watts !== null && watts >= 850) {
+            score -= 16;
+            reasons.push("高瓦电源超出当前预算定位");
+          }
+          if (isTitanium || isPlatinum) score -= 12;
+        } else if (yuan < 12000) {
+          if (watts !== null && watts >= 650 && watts <= 850) {
+            score += 8;
+            reasons.push("650W–850W 瓦数贴合 1 万级预算");
+          } else if (watts !== null && watts >= 1000) {
+            score -= 18;
+            reasons.push("千瓦级电源超出 1 万级预算定位");
+          }
+          if (isGold && !isTitanium && !isPlatinum) score += 4;
+          if (isTitanium) {
+            score -= 16;
+            reasons.push("钛金旗舰电源溢价高，1 万预算优先金牌");
+          } else if (isPlatinum) {
+            score -= 6;
+          }
+        } else if (yuan < 18000) {
+          if (watts !== null && watts >= 750 && watts <= 1000) score += 8;
+          else if (watts !== null && watts >= 1200) score -= 16;
+          if (isTitanium) score -= 12;
+        } else if (watts !== null && watts >= 850 && watts <= 1300) {
+          score += 6;
+        }
+      }
+
+      // 无价格且预算 ≤1.2 万时优先主流芯片组主板（避免 Z890/X870 等旗舰主板挤占核心预算）
+      if (candidate.category === "motherboard" && price === null && intent.budgetCents !== null && intent.budgetCents <= 1_200_000) {
+        const chipset = String(candidate.spec["chipset"] ?? "").toUpperCase();
+        if (/^(B850|B860|B760|B650|B550)$/.test(chipset)) {
+          score += 5;
+          reasons.push("主流芯片组，预算配比合理");
+        } else if (/^(Z890|Z790|X870E|X870|X670E)$/.test(chipset)) {
+          score -= 8;
+          reasons.push("旗舰芯片组溢价高，1.2 万以内优先主流主板");
+        }
       }
 
       const perfScore = effectivePerf > 0 ? effectivePerf : -1;

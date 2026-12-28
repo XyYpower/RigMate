@@ -94,11 +94,11 @@ describe("质量门候选检索（内核恢复 Task A/B）", () => {
     const plain = { ...INTENT, useCases: [], appearance: [], constraints: [] };
     const noPrices = new Map();
 
-    // 1 万预算 → 显卡目标 7 档：4070 SUPER（tier 7）排第一
+    // 1 万预算 → 显卡目标 6 档：4070 SUPER（tier 7）在 +1 浮动内仍排第一
     const midBudget = rankCandidates(gpus as RankedCandidate[], { ...plain, budgetCents: 1_000_000 }, noPrices);
     expect(midBudget[0]!.canonicalId).toBe("gpu-rtx4070s");
     expect(midBudget[0]!.retrievalReasons.join("；")).toContain("暂无已审核价格");
-    expect(midBudget[0]!.retrievalReasons.join("；")).toContain("预算目标档位 7");
+    expect(midBudget[0]!.retrievalReasons.join("；")).toContain("预算目标档位 6");
 
     // 6 千预算 → 显卡目标 5 档：4060（tier 5）排第一，4070 SUPER 因高出目标档位被压到后面
     const lowBudget = rankCandidates(gpus as RankedCandidate[], { ...plain, budgetCents: 600_000 }, noPrices);

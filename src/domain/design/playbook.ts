@@ -18,6 +18,10 @@ const USE_CASE_CARDS: ReadonlyArray<{ test: RegExp; guidance: string }> = [
     guidance: "游戏场景：预算优先向显卡倾斜（约 40%–45%），避免高 U 低显；高功耗显卡优先配 ATX 3.x 与原生 12V-2×6 电源。",
   },
   {
+    test: /本地部署|大模型|深度学习|炼丹|ollama|comfyui|ai\s*本地/i,
+    guidance: "AI 本地部署场景：优先 NVIDIA CUDA 且显存 ≥16GB 的显卡（1 万预算优先 RTX 5060 Ti 16GB，避免超预算的 5070 Ti），内存优先 64GB DDR5 支撑模型权重卸载，主板与电源选主流高性价比（B850/B860/B760 + 750W–850W 金牌），严禁在 Z890/X870 主板和钛金电源上浪费预算。",
+  },
+  {
     test: /ai|绘图|画图|作图|绘画|stable|midjourney|大模型/i,
     guidance: "AI 与绘图场景：显卡显存容量与算力最优先，电源留足持续满载余量，散热保证长时间稳定释放。",
   },

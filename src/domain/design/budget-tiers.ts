@@ -33,7 +33,7 @@ const BUDGET_BANDS: ReadonlyArray<{ fromYuan: number; tiers: BudgetTargets }> = 
   { fromYuan: 0, tiers: { gpu: 4, cpu: 3, motherboard: 3, ram: 3, storage: 4, case: 4 } },
   { fromYuan: 6000, tiers: { gpu: 5, cpu: 4, motherboard: 4, ram: 4, storage: 5, case: 4 } },
   { fromYuan: 8000, tiers: { gpu: 6, cpu: 5, motherboard: 5, ram: 5, storage: 5, case: 5 } },
-  { fromYuan: 10000, tiers: { gpu: 7, cpu: 6, motherboard: 5, ram: 6, storage: 6, case: 5 } },
+  { fromYuan: 10000, tiers: { gpu: 6, cpu: 5, motherboard: 5, ram: 6, storage: 6, case: 5 } },
   { fromYuan: 13000, tiers: { gpu: 8, cpu: 6, motherboard: 6, ram: 6, storage: 6, case: 6 } },
   { fromYuan: 16000, tiers: { gpu: 8, cpu: 7, motherboard: 7, ram: 6, storage: 7, case: 6 } },
   { fromYuan: 20000, tiers: { gpu: 9, cpu: 7, motherboard: 7, ram: 7, storage: 7, case: 6 } },
@@ -47,7 +47,8 @@ const USE_CASE_RULES: ReadonlyArray<{ test: RegExp; shift: Partial<Record<Tiered
   { test: /办公|文档|网课/i, shift: { gpu: -2 } },
   { test: /开发|编程|代码|虚拟机/i, shift: { cpu: 1, gpu: -1 } },
   { test: /剪辑|视频|premiere|达芬奇|影视/i, shift: { cpu: 1, ram: 1, storage: 1 } },
-  { test: /ai|绘图|画图|作图|绘画|stable|midjourney/i, shift: { gpu: 1 } },
+  { test: /本地部署|大模型|ollama|comfyui|深度学习|炼丹|ai\s*本地/i, shift: { ram: 1 } },
+  { test: /ai\s*绘图|绘图|画图|作图|绘画|stable|midjourney/i, shift: { gpu: 1 } },
   { test: /直播|开播/i, shift: { cpu: 1 } },
 ];
 

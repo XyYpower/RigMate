@@ -152,8 +152,8 @@ describe("预算档位守卫（selection-v2：提示词 + tierCap 兜底）", ()
   it("提示词附带预算目标档位；没有预算时不带", () => {
     const prompt = renderCatalogSelectionPrompt({ intent, candidates: [gpu("gpu-x", 8, null, "ranked")] });
     expect(prompt).toContain("预算目标档位");
-    expect(prompt).toContain('"gpu":8');
-    expect(prompt).toContain('"cpu":6');
+    expect(prompt).toContain('"gpu":7');
+    expect(prompt).toContain('"cpu":5');
     const noBudget = renderCatalogSelectionPrompt({
       intent: { ...intent, budgetCents: null },
       candidates: [gpu("gpu-x", 8, null, "ranked")],
@@ -163,18 +163,18 @@ describe("预算档位守卫（selection-v2：提示词 + tierCap 兜底）", ()
 
   it("无已审核价格且高出目标档位 1 档以上的选择被忽略（类别交给规则）；有价格或用户点名的不受限", () => {
     const cap = budgetTierCap(intent);
-    expect(cap).toEqual({ gpu: 9, cpu: 7, motherboard: 6, ram: 7, storage: 7, case: 6 });
+    expect(cap).toEqual({ gpu: 8, cpu: 6, motherboard: 6, ram: 7, storage: 7, case: 6 });
     const pool = [
       gpu("gpu-tier10", 10, null, "ranked"),
       gpu("gpu-tier10-priced", 10, 8_000_00, "ranked"),
       gpu("gpu-tier10-named", 10, null, "exact"),
-      gpu("gpu-tier9", 9, null, "ranked"),
+      gpu("gpu-tier8", 8, null, "ranked"),
     ];
     const overTier = validateSelectionOutput(pool, [{ category: "gpu", catalogId: "gpu-tier10", reason: "更强" }], cap);
     expect(overTier.ok && overTier.data.selectedIds).toEqual({});
 
-    const atCap = validateSelectionOutput(pool, [{ category: "gpu", catalogId: "gpu-tier9", reason: "压线" }], cap);
-    expect(atCap.ok && atCap.data.selectedIds).toEqual({ gpu: "gpu-tier9" });
+    const atCap = validateSelectionOutput(pool, [{ category: "gpu", catalogId: "gpu-tier8", reason: "压线" }], cap);
+    expect(atCap.ok && atCap.data.selectedIds).toEqual({ gpu: "gpu-tier8" });
     const priced = validateSelectionOutput(
       pool,
       [{ category: "gpu", catalogId: "gpu-tier10-priced", reason: "有价格按价格算" }],
