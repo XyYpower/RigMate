@@ -25,6 +25,31 @@ type EvidenceRecord = {
   capturedAt: string;
 };
 
+type EcommercePreviewMatch = {
+  canonicalProductId: string;
+  category: string;
+  productName: string;
+  medianPriceCents: number;
+  minPriceCents: number;
+  maxPriceCents: number;
+  sampleCount: number;
+  sampleTitles: string[];
+};
+
+type EcommercePreviewState = {
+  extractedCount: number;
+  rejectedCount: number;
+  unmatchedCount: number;
+  rejectedSamples: string[];
+  matches: EcommercePreviewMatch[];
+};
+
+type CatalogTargetOption = {
+  id: string;
+  displayName?: string;
+  name: string;
+};
+
 const PLATFORMS = ["京东", "淘宝", "拼多多", "抖音", "线下", "其他"];
 const CONDITIONS = ["全新", "散片", "二手"];
 const BASES = ["到手价", "标价", "券后价"];
@@ -122,6 +147,77 @@ export default function EvidencePage() {
     }
   }
 
+  // ---- 电商搜索页粘贴取均价（京东 / 拼多多 / 淘宝） ----
+  const [ecPlatform, setEcPlatform] = useState<"京东" | "拼多多" | "淘宝">("京东");
+  const [ecCategory, setEcCategory] = useState("cpu");
+  const [ecCondition, setEcCondition] = useState<"全新" | "散片">("全新");
+  const [ecRawText, setEcRawText] = useState("");
+  const [ecTargetQuery, setEcTargetQuery] = useState("");
+  const [ecTargetOptions, setEcTargetOptions] = useState<CatalogTargetOption[]>([]);
+  const [ecTarget, setEcTarget] = useState<CatalogTargetOption | null>(null);
+  const [ecPreview, setEcPreview] = useState<EcommercePreviewState | null>(null);
+  const [ecBusy, setEcBusy] = useState(false);
+  const [ecMessage, setEcMessage] = useState("");
+
+  async function searchEcTarget() {
+    const q = ecTargetQuery.trim();
+    if (!q) {
+      setEcTargetOptions([]);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/catalog?activeOnly=1&category=${ecCategory}&q=${encodeURIComponent(q)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setEcTargetOptions(((data.entries ?? []) as CatalogTargetOption[]).slice(0, 8));
+    } catch {
+      setEcTargetOptions([]);
+    }
+  }
+
+  async function runEcommercePaste(action: "preview" | "commit") {
+    if (!ecRawText.trim()) return;
+    setEcBusy(true);
+    setEcMessage("");
+    try {
+      const res = await fetch("/api/evidence/ecommerce", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          platform: ecPlatform,
+          category: ecCategory,
+          condition: ecCondition,
+          rawText: ecRawText,
+          targetCanonicalId: ecTarget?.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "处理失败");
+      setEcPreview({
+        extractedCount: data.extractedCount ?? 0,
+        rejectedCount: data.rejectedCount ?? 0,
+        unmatchedCount: data.unmatchedCount ?? 0,
+        rejectedSamples: data.rejectedSamples ?? [],
+        matches: data.matches ?? [],
+      });
+      if (action === "commit") {
+        setEcMessage(
+          `已生效 ${data.committedVerified ?? 0} 条 · 跳变待审 ${data.flaggedUnreviewed ?? 0} 条 · 24h去重 ${data.skippedDuplicate ?? 0} 条`,
+        );
+        if ((data.committedVerified ?? 0) > 0 || (data.flaggedUnreviewed ?? 0) > 0) {
+          setEcRawText("");
+          setEcPreview(null);
+          await loadList(filterCategory);
+        }
+      }
+    } catch (error) {
+      setEcMessage(error instanceof Error ? error.message : "处理失败");
+    } finally {
+      setEcBusy(false);
+    }
+  }
+
   // ---- 批量粘贴录入 ----
   const [bulkText, setBulkText] = useState("");
   const [bulkDefaultCategory, setBulkDefaultCategory] = useState("cpu");
@@ -172,6 +268,153 @@ export default function EvidencePage() {
   return (
     <main className="hw-page">
       <WorkspaceHeader title="证据台账" />
+
+      <section className="sec">
+        <div className="hw-sec-head">
+          <h2>电商搜索页粘贴取均价</h2>
+          <span className="hw-total">京东 / 拼多多 / 淘宝 · 自动去噪取中位数</span>
+        </div>
+        <div className="ev-form">
+          <label className="ev-field">
+            <span>渠道</span>
+            <select
+              value={ecPlatform}
+              onChange={(event) => setEcPlatform(event.target.value as "京东" | "拼多多" | "淘宝")}
+            >
+              <option value="京东">京东</option>
+              <option value="拼多多">拼多多</option>
+              <option value="淘宝">淘宝</option>
+            </select>
+          </label>
+          <label className="ev-field">
+            <span>类别</span>
+            <select
+              value={ecCategory}
+              onChange={(event) => {
+                setEcCategory(event.target.value);
+                setEcTarget(null);
+                setEcTargetOptions([]);
+              }}
+            >
+              {BUILD_CATEGORY_ENTRIES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ev-field">
+            <span>成色</span>
+            <select
+              value={ecCondition}
+              onChange={(event) => setEcCondition(event.target.value as "全新" | "散片")}
+            >
+              <option value="全新">全新</option>
+              <option value="散片">散片</option>
+            </select>
+          </label>
+          <label className="ev-field ev-wide">
+            <span>指定目标型号（可选，留空则整页自动匹配多型号）</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                value={ecTargetQuery}
+                onChange={(event) => setEcTargetQuery(event.target.value)}
+                placeholder="搜型号，例如：9800X3D 或 RTX 5070"
+              />
+              <button type="button" className="button secondary" onClick={() => void searchEcTarget()}>
+                查目录
+              </button>
+              {ecTarget && (
+                <button type="button" className="button secondary" onClick={() => setEcTarget(null)}>
+                  取消绑定
+                </button>
+              )}
+            </div>
+          </label>
+        </div>
+        {ecTarget && (
+          <p className="helper">已绑定目标型号：{ecTarget.displayName ?? ecTarget.name}</p>
+        )}
+        {!ecTarget && ecTargetOptions.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+            {ecTargetOptions.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  setEcTarget(item);
+                  setEcTargetOptions([]);
+                }}
+              >
+                {item.displayName ?? item.name}
+              </button>
+            ))}
+          </div>
+        )}
+        <textarea
+          className="review-paste"
+          value={ecRawText}
+          onChange={(event) => setEcRawText(event.target.value)}
+          rows={5}
+          aria-label="粘贴电商搜索页文本"
+          placeholder="打开京东 / 拼多多 / 淘宝搜索页，全选或复制商品列表粘贴到这里，自动过滤套装/定金/配件/评价噪音并计算截尾中位数。"
+        />
+        <div className="review-bar">
+          <span className="helper">零审核、零反爬风险；超过 40% 的异常跳变会留在待复核队列。</span>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => void runEcommercePaste("preview")}
+            disabled={ecBusy || !ecRawText.trim()}
+          >
+            {ecBusy ? "清洗中…" : "清洗并预览均价"}
+          </button>
+        </div>
+        {ecPreview && (
+          <>
+            <p className="helper">
+              提取有效报价 {ecPreview.extractedCount} 条 · 剔除套装/噪音 {ecPreview.rejectedCount} 条 · 未匹配型号 {ecPreview.unmatchedCount} 条
+            </p>
+            {ecPreview.matches.length > 0 && (
+              <table className="hw-table" aria-label="电商均价预览">
+                <thead>
+                  <tr>
+                    <th>匹配型号</th>
+                    <th className="num">样本数</th>
+                    <th className="num">价格区间（元）</th>
+                    <th className="num">清洗均价（元）</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ecPreview.matches.map((row) => (
+                    <tr key={row.canonicalProductId}>
+                      <td>{row.productName}</td>
+                      <td className="num">{row.sampleCount}</td>
+                      <td className="num">
+                        {Math.round(row.minPriceCents / 100)}–{Math.round(row.maxPriceCents / 100)}
+                      </td>
+                      <td className="num">{Math.round(row.medianPriceCents / 100)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div className="review-bar">
+              <span className="helper">确认均价合理后点击入库（立即作为 7 天新鲜行情参与预算）。</span>
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => void runEcommercePaste("commit")}
+                disabled={ecBusy || ecPreview.matches.length === 0}
+              >
+                {ecBusy ? "入库中…" : `确认入库并生效（${ecPreview.matches.length} 款）`}
+              </button>
+            </div>
+          </>
+        )}
+        {ecMessage && <p className="review-msg">{ecMessage}</p>}
+      </section>
 
       <section className="sec">
         <div className="hw-sec-head">

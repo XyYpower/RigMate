@@ -13,14 +13,18 @@ import {
 } from "../src/infra/price-sync/zol-quotes";
 
 /**
- * 零成本每周市场均价同步脚本（中关村在线公开列表行情）。
+ * 【仅参考，非真实成交价】中关村在线公开列表行情同步脚本。
  *
- * 默认 dry-run，不修改数据库；显式传 --write 才写入 price_evidence 与 canonical_products 展示参考价。
+ * 注意：实测 ZOL 列表价常停留在发布期官方指导价/发售价（例如 9800X3D 仍标 ¥3799），
+ * 不能直接代表京东/拼多多真实下单到手价。因此本脚本现改为默认只写入 unreviewed 待人工复核；
+ * 如需强行审核生效须显式传 --force-verify。真实电商价请优先使用：
+ *   - 拼多多多多进宝官方免费 API：npm run prices:sync-pdd
+ *   - 京东/拼多多/淘宝搜索页粘贴清洗：/evidence 或 npm run prices:paste
+ *
  * 纪律：
  * - 写入前必须先执行 npm run db:backup；
  * - 价格证据与规格字段严格隔离，绝不修改 canonical_products.spec 或 quality_status；
- * - 超过 40% 的异常跳变标记为 unreviewed，不自动覆盖 ref_price_cents；
- * - 24 小时内相同 SKU 相同价格的已审核快照不重复插入（幂等）。
+ * - 24 小时内相同 SKU 相同价格的快照不重复插入（幂等）。
  */
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -30,11 +34,13 @@ const PRICE_CHANNEL = "中关村在线均价";
 
 function parseArgs(argv: readonly string[]): {
   write: boolean;
+  forceVerify: boolean;
   pages: number;
   delayMs: number;
   categories: BuildItemCategory[];
 } {
   let write = false;
+  let forceVerify = false;
   let pages = 6;
   let delayMs = 500;
   let categoryArg: string | null = null;
@@ -43,6 +49,8 @@ function parseArgs(argv: readonly string[]): {
     const arg = argv[i]!;
     if (arg === "--write") {
       write = true;
+    } else if (arg === "--force-verify") {
+      forceVerify = true;
     } else if (arg === "--pages" && argv[i + 1]) {
       pages = Math.max(1, Number.parseInt(argv[i + 1]!, 10) || 6);
       i += 1;
@@ -60,13 +68,18 @@ function parseArgs(argv: readonly string[]): {
     ? [buildItemCategorySchema.parse(categoryArg)]
     : allCategories;
 
-  return { write, pages, delayMs, categories };
+  return { write, forceVerify, pages, delayMs, categories };
 }
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  const modeLabel = args.write ? "WRITE (写入数据库)" : "DRY-RUN (仅预览，不写库)";
-  console.log(`\n=== 市场均价同步 (${modeLabel}) ===`);
+  const modeLabel = args.write
+    ? args.forceVerify
+      ? "WRITE + FORCE-VERIFY (强制审核入库)"
+      : "WRITE (仅入 unreviewed，不污染已审核预算)"
+    : "DRY-RUN (仅预览，不写库)";
+  console.log(`\n=== ZOL 参考价同步 (${modeLabel}) ===`);
+  console.log("提示：ZOL 列表价常为发售价而非真实电商到手价；真实电商价请用 prices:sync-pdd 或 prices:paste。");
   console.log(`品类: ${args.categories.join(", ")} | 每类页数: ${args.pages} | 礼貌间隔: ${args.delayMs}ms\n`);
 
   const activeEntries = loadActiveCatalogEntries();
@@ -179,7 +192,7 @@ async function main(): Promise<void> {
           capturedAt: now,
         });
 
-        if (swing.flagged) {
+        if (!args.forceVerify || swing.flagged) {
           flaggedUnreviewed += 1;
           continue;
         }
