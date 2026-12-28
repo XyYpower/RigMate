@@ -14,6 +14,7 @@ export async function GET(request: Request) {
   const q = url.searchParams.get("q") ?? undefined;
   const canonicalProductId = url.searchParams.get("canonicalProductId") ?? undefined;
   const reviewStatusRaw = url.searchParams.get("reviewStatus") ?? undefined;
+  const excludeRejected = url.searchParams.get("excludeRejected") === "1";
   const limitRaw = url.searchParams.get("limit");
   const limit = limitRaw ? Math.min(Math.max(Number(limitRaw) || 50, 1), 200) : 50;
   const reviewStatus = reviewStatusRaw
@@ -28,6 +29,7 @@ export async function GET(request: Request) {
       q,
       canonicalProductId,
       reviewStatus: reviewStatus?.success ? reviewStatus.data : undefined,
+      excludeRejected,
       limit,
     }),
   });

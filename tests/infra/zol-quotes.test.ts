@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   aggregateMatchedQuotes,
   matchZolQuoteToCatalog,
+  parseZolMerchantPricePage,
   parseZolQuotePage,
+  zolPricePageUrl,
   type CatalogMatchEntry,
   type ZolRawQuote,
 } from "@/infra/price-sync/zol-quotes";
@@ -191,6 +193,28 @@ describe("ZOL strict SKU matcher", () => {
     expect(
       matchZolQuoteToCatalog(makeQuote("ram", "海盗船复仇者LPX 32GB DDR4 3200（CM4X32GC3200C16K2E-CN）", 499), ram128Catalog),
     ).toBeNull();
+  });
+
+  it("builds ZOL price.shtml URLs and extracts ONLY dealer price-href quotes", () => {
+    expect(zolPricePageUrl("p2113342")).toBe("https://detail.zol.com.cn/2114/2113342/price.shtml");
+    expect(zolPricePageUrl("p2113342", 2)).toBe("https://detail.zol.com.cn/2114/2113342/price_2.shtml");
+    expect(zolPricePageUrl("invalid")).toBeNull();
+
+    const dealerHtml = `
+      <div class="goods-card__price">参考报价：￥3799</div>
+      <div class="price jd">￥3299</div>
+      <div class="merchant__price">
+        <a class="price-href buy-btn">￥3419 [带票]</a>
+      </div>
+      <div class="merchant__price">
+        <a class="price-href buy-btn">&yen;3199 [现货]</a>
+      </div>
+      <div class="hot-list"><span class="price">￥999</span></div>
+      <div class="merchant__price">
+        <a class="price-href buy-btn">￥15</a>
+      </div>
+    `;
+    expect(parseZolMerchantPricePage(dealerHtml, "cpu")).toEqual([341900, 319900]);
   });
 
   it("aggregates duplicate SKU matches into one trimmed median quote", () => {

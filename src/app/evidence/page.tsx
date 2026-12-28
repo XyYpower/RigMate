@@ -79,10 +79,18 @@ export default function EvidencePage() {
   const [formMessage, setFormMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [filterCategory, setFilterCategory] = useState("");
+  const [filterStatus, setFilterStatus] = useState<"active" | "all" | "verified" | "unreviewed" | "rejected">("active");
 
-  async function loadList(category: string) {
-    const query = category ? `?category=${category}` : "";
-    const response = await fetch(`/api/evidence${query}`);
+  async function loadList(
+    category: string,
+    status: "active" | "all" | "verified" | "unreviewed" | "rejected" = filterStatus,
+  ) {
+    const params = new URLSearchParams();
+    if (category) params.set("category", category);
+    if (status === "active") params.set("excludeRejected", "1");
+    else if (status !== "all") params.set("reviewStatus", status);
+    const qs = params.toString();
+    const response = await fetch(`/api/evidence${qs ? `?${qs}` : ""}`);
     if (!response.ok) throw new Error("failed");
     const data = await response.json();
     setRecords(data.evidence ?? []);
@@ -92,7 +100,7 @@ export default function EvidencePage() {
     let cancelled = false;
     void (async () => {
       try {
-        if (!cancelled) await loadList("");
+        if (!cancelled) await loadList("", "active");
       } catch {
         if (!cancelled) setLoadError(true);
       }
@@ -564,12 +572,20 @@ export default function EvidencePage() {
       <section className="sec">
         <div className="hw-sec-head">
           <h2>台账</h2>
-          <span className="hw-total">{filterCategory ? `类别：${buildCategoryLabel(filterCategory)}` : "全部类别"}</span>
+          <span className="hw-total">
+            {filterCategory ? `类别：${buildCategoryLabel(filterCategory)}` : "全部类别"}
+            {" · "}
+            {filterStatus === "active"
+              ? "有效（隐藏已驳回）"
+              : filterStatus === "all"
+                ? "全部状态"
+                : REVIEW_LABELS[filterStatus]}
+          </span>
         </div>
-        <div className="ev-filter">
+        <div className="ev-filter" style={{ flexWrap: "wrap", alignItems: "center" }}>
           <button
             className={`ev-filter-btn${filterCategory === "" ? " active" : ""}`}
-            onClick={() => { setFilterCategory(""); void loadList(""); }}
+            onClick={() => { setFilterCategory(""); void loadList("", filterStatus); }}
           >
             全部
           </button>
@@ -577,11 +593,29 @@ export default function EvidencePage() {
             <button
               key={value}
               className={`ev-filter-btn${filterCategory === value ? " active" : ""}`}
-              onClick={() => { setFilterCategory(value); void loadList(value); }}
+              onClick={() => { setFilterCategory(value); void loadList(value, filterStatus); }}
             >
               {label}
             </button>
           ))}
+          <label className="ev-field" style={{ flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto" }}>
+            <span>状态</span>
+            <select
+              aria-label="审核状态筛选"
+              value={filterStatus}
+              onChange={(event) => {
+                const next = event.target.value as "active" | "all" | "verified" | "unreviewed" | "rejected";
+                setFilterStatus(next);
+                void loadList(filterCategory, next);
+              }}
+            >
+              <option value="active">有效（已复核+待复核）</option>
+              <option value="verified">仅已复核</option>
+              <option value="unreviewed">仅待复核</option>
+              <option value="rejected">仅已驳回</option>
+              <option value="all">全部（含已驳回）</option>
+            </select>
+          </label>
         </div>
         {loadError && <LoadError label="台账没有加载出来" onRetry={() => { setLoadError(false); void loadList(filterCategory); }} />}
         {records && records.length === 0 && <p className="helper">还没有证据记录。</p>}

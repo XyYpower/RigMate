@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, like, sql } from "drizzle-orm";
+import { and, desc, eq, like, ne, sql } from "drizzle-orm";
 import { priceEvidence, ensureDatabase } from "../client";
 import type { PriceEvidenceInput, PriceEvidenceRecord, PriceReviewStatus } from "@/domain/price/evidence";
 export type { PriceEvidenceInput };
@@ -68,12 +68,14 @@ export function listPriceEvidence(options: {
   category?: string;
   canonicalProductId?: string;
   reviewStatus?: PriceReviewStatus;
+  excludeRejected?: boolean;
   limit?: number;
 }): PriceEvidenceRecord[] {
   const conditions = [
     options.category ? eq(priceEvidence.category, options.category) : undefined,
     options.canonicalProductId ? eq(priceEvidence.canonicalProductId, options.canonicalProductId) : undefined,
     options.reviewStatus ? eq(priceEvidence.reviewStatus, options.reviewStatus) : undefined,
+    options.excludeRejected && !options.reviewStatus ? ne(priceEvidence.reviewStatus, "rejected") : undefined,
     options.q ? like(priceEvidence.productName, `%${options.q}%`) : undefined,
   ].filter((condition) => condition !== undefined);
 

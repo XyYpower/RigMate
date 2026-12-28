@@ -131,6 +131,214 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export type ZolCatalogListItem = {
+  zolProductId: string;
+  category: BuildItemCategory;
+  rawName: string;
+  /** 列表页参考价（仅用于日志对比，绝不作为真实成交价入库） */
+  refPriceCents: number | null;
+  evidenceUrl: string;
+};
+
+/** 解析 ZOL 分类列表页上的全部产品条目（含无单价或区间价条目），用于进一步抓取 price.shtml 商家报价 */
+export function parseZolCatalogList(html: string, category: BuildItemCategory): ZolCatalogListItem[] {
+  const results: ZolCatalogListItem[] = [];
+  const liRegex = /<li[^>]*data-follow-id="p(\d+)"[\s\S]*?<\/li>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = liRegex.exec(html)) !== null) {
+    const zolProductId = `p${match[1]!}`;
+    const block = match[0];
+    if (/概念产品|已停产|停产/.test(block)) continue;
+
+    const linkMatch = block.match(/<h3[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>\s*<\/h3>/i);
+    if (!linkMatch) continue;
+    const href = linkMatch[1]!.trim();
+    const evidenceUrl = href.startsWith("http")
+      ? href
+      : `${ZOL_BASE_URL}${href.startsWith("/") ? "" : "/"}${href}`;
+
+    const cleanInner = linkMatch[2]!
+      .replace(/<span[\s\S]*?<\/span>/gi, " ")
+      .replace(/<[^>]+>/g, " ");
+    const rawName = decodeHtmlEntities(cleanInner);
+    if (!rawName || BUNDLE_NAME_RE.test(rawName)) continue;
+
+    let refPriceCents: number | null = null;
+    const priceMatch = block.match(/class="[^"]*\bprice-type\b[^"]*"[^>]*>\s*([^<]+?)\s*</i);
+    if (priceMatch) {
+      const rawPriceText = priceMatch[1]!.replace(/[,，\s￥¥元起]/g, "").trim();
+      const afterPriceIdx = (priceMatch.index ?? 0) + priceMatch[0].length - 1;
+      const priceTail = block.slice(afterPriceIdx, afterPriceIdx + 32);
+      if (/^\d+$/.test(rawPriceText) && !/^<\/[^>]+>\s*[-~～至]\s*[￥¥]?\s*\d+/.test(priceTail)) {
+        const cents = Math.round(Number(rawPriceText) * 100);
+        if (isSaneCategoryPrice(category, cents)) refPriceCents = cents;
+      }
+    }
+
+    results.push({ zolProductId, category, rawName, refPriceCents, evidenceUrl });
+  }
+  return results;
+}
+
+/** 构造 ZOL 产品商家报价页 URL（如 p2113342 → https://detail.zol.com.cn/2114/2113342/price.shtml） */
+export function zolPricePageUrl(zolProductId: string, regionCode?: number): string | null {
+  const numStr = zolProductId.replace(/^p/i, "").trim();
+  if (!/^\d+$/.test(numStr)) return null;
+  const num = Number(numStr);
+  if (!Number.isSafeInteger(num) || num <= 0) return null;
+  const bucket = Math.floor(num / 1000) + 1;
+  const suffix = regionCode ? `_${regionCode}` : "";
+  return `${ZOL_BASE_URL}/${bucket}/${num}/price${suffix}.shtml`;
+}
+
+/**
+ * 仅提取 ZOL `price.shtml` 里的真实经销商报价（`class="price-href..."`）。
+ * 严禁读取页面上的 `参考报价`（常为发售价）、过期京东卡片或侧边栏推荐商品价格。
+ */
+export function parseZolMerchantPricePage(html: string, category: BuildItemCategory): number[] {
+  const prices: number[] = [];
+  const re = /class="[^"]*\bprice-href\b[^"]*"[^>]*>[\s\S]{0,80}?(?:&yen;|￥|¥)\s*(\d+)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html)) !== null) {
+    const yuan = Number(match[1]);
+    if (!Number.isFinite(yuan) || yuan <= 0) continue;
+    const priceCents = Math.round(yuan * 100);
+    if (!isSaneCategoryPrice(category, priceCents)) continue;
+    prices.push(priceCents);
+  }
+  return prices;
+}
+
+export type ZolMerchantPriceSummary = {
+  medianPriceCents: number;
+  minPriceCents: number;
+  maxPriceCents: number;
+  sampleCount: number;
+  evidenceUrl: string;
+};
+
+/**
+ * 礼貌抓取单个 ZOL SKU 的真实商家报价：
+ * - 先拉默认 `price.shtml`；样本 < 2 时再补拉上海（2）与广东（30）（不拉北京 1，防与默认页重复计数）；
+ * - 遇到 403/429 立即返回 blocked: true；
+ * - 无有效商家报价返回 data: null（绝不回退参考价）。
+ */
+export async function fetchZolMerchantPrices(
+  zolProductId: string,
+  category: BuildItemCategory,
+  options: { delayMs?: number; timeoutMs?: number; fetchImpl?: typeof fetch } = {},
+): Promise<{ ok: true; data: ZolMerchantPriceSummary | null } | { ok: false; blocked: boolean; error: string }> {
+  const baseUrl = zolPricePageUrl(zolProductId);
+  if (!baseUrl) return { ok: true, data: null };
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const delayMs = Math.max(0, options.delayMs ?? 350);
+  const timeoutMs = options.timeoutMs ?? 12_000;
+  const decoder = new TextDecoder("gb18030");
+
+  const headers = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "zh-CN,zh;q=0.9",
+  };
+
+  const regionCodes: Array<number | undefined> = [undefined, 2, 30];
+  const collected: number[] = [];
+
+  for (let i = 0; i < regionCodes.length; i += 1) {
+    if (i > 0 && collected.length >= 2) break;
+    if (i > 0 && delayMs > 0) await sleep(delayMs);
+    const url = zolPricePageUrl(zolProductId, regionCodes[i]);
+    if (!url) continue;
+    try {
+      const res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+      if (res.status === 403 || res.status === 429) {
+        return { ok: false, blocked: true, error: `HTTP ${res.status} at ${url}` };
+      }
+      if (!res.ok) continue;
+      const html = decoder.decode(await res.arrayBuffer());
+      collected.push(...parseZolMerchantPricePage(html, category));
+    } catch (error) {
+      if (i === 0) {
+        return { ok: false, blocked: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+  }
+
+  if (collected.length === 0) return { ok: true, data: null };
+  const sorted = [...collected].sort((a, b) => a - b);
+  const medianPriceCents = trimmedMedianCents(sorted);
+  if (medianPriceCents === null) return { ok: true, data: null };
+
+  return {
+    ok: true,
+    data: {
+      medianPriceCents,
+      minPriceCents: sorted[0]!,
+      maxPriceCents: sorted[sorted.length - 1]!,
+      sampleCount: sorted.length,
+      evidenceUrl: baseUrl,
+    },
+  };
+}
+
+/** 低频礼貌拉取 ZOL 公开分类列表页（返回完整条目清单，供商家报价抓取阶段消费） */
+export async function fetchZolCatalogList(options: FetchZolOptions = {}): Promise<{
+  items: ZolCatalogListItem[];
+  fetchedPages: number;
+  failedPages: string[];
+}> {
+  const categories = options.categories ?? (Object.keys(ZOL_CATEGORY_SLUGS) as BuildItemCategory[]);
+  const pagesPerCategory = Math.max(1, options.pagesPerCategory ?? 4);
+  const delayMs = Math.max(0, options.delayMs ?? 450);
+  const timeoutMs = options.timeoutMs ?? 12000;
+  const decoder = new TextDecoder("gb18030");
+
+  const items: ZolCatalogListItem[] = [];
+  const failedPages: string[] = [];
+  let fetchedPages = 0;
+  let requestIndex = 0;
+
+  for (const category of categories) {
+    const slug = ZOL_CATEGORY_SLUGS[category];
+    for (let page = 1; page <= pagesPerCategory; page += 1) {
+      const url = page === 1 ? `${ZOL_BASE_URL}/${slug}/` : `${ZOL_BASE_URL}/${slug}/${page}.html`;
+      if (requestIndex > 0 && delayMs > 0) await sleep(delayMs);
+      requestIndex += 1;
+
+      try {
+        const res = await fetch(url, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+          },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!res.ok) {
+          failedPages.push(`${url} (HTTP ${res.status})`);
+          if (res.status === 403 || res.status === 429) {
+            return { items, fetchedPages, failedPages };
+          }
+          break;
+        }
+        const html = decoder.decode(await res.arrayBuffer());
+        const liCount = (html.match(/data-follow-id="p\d+"/gi) ?? []).length;
+        fetchedPages += 1;
+        if (liCount === 0) break;
+
+        const parsed = parseZolCatalogList(html, category);
+        items.push(...parsed);
+        options.onProgress?.({ category, page, parsed: parsed.length, url });
+      } catch (error) {
+        failedPages.push(`${url} (${error instanceof Error ? error.message : String(error)})`);
+        break;
+      }
+    }
+  }
+
+  return { items, fetchedPages, failedPages };
+}
+
 export type FetchZolOptions = {
   categories?: BuildItemCategory[];
   pagesPerCategory?: number;
