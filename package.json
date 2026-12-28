@@ -37,6 +37,7 @@
     "catalog:import-hw": "tsx scripts/import-hwagent.ts",
     "catalog:export-curated": "tsx scripts/curated-catalog.ts --export",
     "catalog:export-mainstream": "tsx scripts/curated-catalog.ts --export-mainstream",
+    "catalog:expand-tier12": "tsx scripts/expand-tier12-catalog.ts",
     "catalog:import-curated": "tsx scripts/curated-catalog.ts",
     "catalog:crosscheck-hw": "tsx scripts/crosscheck-hwagent.ts",
     "catalog:verify-msi": "tsx scripts/verify-msi-official.ts",
