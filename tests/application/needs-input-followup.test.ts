@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { parseDesignIntent } from "@/domain/design/intent";
+import { followupQuestionFor, hasExplicitNoAppearance, intentNeedsInput, parseDesignIntent } from "@/domain/design/intent";
 
 const tempDir = mkdtempSync(join(tmpdir(), "rigmate-followup-"));
 process.env.RIGMATE_DB_PATH = join(tempDir, "test.db");
@@ -69,5 +69,38 @@ describe("needs_input follow-up & productivity/AI local use cases", () => {
     expect(second.request.intent.constraints).toContain("主板和显卡用技嘉品牌");
     expect(second.proposal).not.toBeNull();
     expect(second.proposal?.version).toBe(1);
+  });
+
+  it("captures 外观无要求 and never re-asks about appearance", () => {
+    const intent = parseDesignIntent({
+      rawInput: "帮我配置一套1w预算的主机外观没要求",
+      region: "中国大陆",
+    });
+    expect(intent.constraints).toContain("外观无要求");
+    expect(hasExplicitNoAppearance(intent)).toBe(true);
+    expect(followupQuestionFor(intent)).not.toMatch(/外观|颜值/);
+
+    const complete = parseDesignIntent({
+      rawInput: "1w预算，生产力，外观没要求",
+      region: "中国大陆",
+    });
+    expect(intentNeedsInput(complete)).toBe(false);
+    expect(followupQuestionFor(complete)).toBe("目标清楚了，按实用优先直接开始搭配。");
+  });
+
+  it("breaks follow-up loop when budget is known and user pushes back without new useCase", async () => {
+    const first = await createDesignRequest({
+      rawInput: "帮我配置一套1w预算的主机外观没要求，之后用技嘉品牌的主板和显卡就行",
+      region: "中国大陆",
+    });
+    expect(first.request.status).toBe("needs_input");
+
+    const second = await reviseDesign(first.request.id, {
+      instruction: "外观没有要求我不是说了吗",
+    });
+    expect(second.request.status).toBe("ready_to_review");
+    expect(second.request.intent.budgetCents).toBe(1_000_000);
+    expect(second.request.intent.useCases).toContain("综合实用");
+    expect(second.proposal).not.toBeNull();
   });
 });

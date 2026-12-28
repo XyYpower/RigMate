@@ -7,7 +7,7 @@ import { generateReferencePrices } from "./reference-price-llm";
 import { guardReferencePrices } from "@/domain/design/reference-price";
 import { parseIntentWithLlm, proposeSwapWithLlm, reviseIntentWithLlm, selectCatalogCandidatesWithLlm } from "./intent-llm";
 import { loadPriceContext } from "./price-context";
-import { parseDesignIntent, intentNeedsInput, followupQuestionFor } from "@/domain/design/intent";
+import { parseDesignIntent, intentNeedsInput, followupQuestionFor, hasExplicitNoAppearance } from "@/domain/design/intent";
 import { classifyRevision } from "@/domain/design/revision-route";
 import { buildExplainAnswer, renderAnswerDraft } from "@/domain/design/explain";
 import { reviseIntentWithRules } from "@/domain/design/revision";
@@ -60,7 +60,7 @@ import {
 import { BUILD_CATEGORY_LABELS } from "@/domain/build/category-labels";
 import type { AgentPhase, AgentRuntimeEvent } from "@/application/agent/runtime-types";
 import { publishRigEvent } from "@/infra/events/design-event-bus";
-import { appendAgentEventLogEntry, nextAgentEventSeq } from "@/infra/db/repositories/agent-event-log-repository";
+import { appendAgentEventLogEntry, listAgentEventLog, nextAgentEventSeq } from "@/infra/db/repositories/agent-event-log-repository";
 import type { RigEnvelope, RigEvent } from "@/contracts/agent-events";
 import { modelLikePhrases, type VerifiedPriceFact } from "@/domain/catalog/ranking";
 import type { BuildItemCategory } from "@/domain/build/types";
@@ -721,7 +721,11 @@ export async function createDesignRequest(
   emit(runId, { type: "phase", runId, phase: "understanding", message: intentNote });
   const finalRequest: DesignRequest = { ...request, intent, status: intentNeedsInput(intent) ? "needs_input" : "generating" };
   if (intentNeedsInput(intent)) {
-    const followup = llmFollowup ?? followupQuestionFor(intent);
+    const safeLlmFollowup =
+      llmFollowup && !(hasExplicitNoAppearance(intent, data.rawInput) && /外观|颜值/.test(llmFollowup))
+        ? llmFollowup
+        : undefined;
+    const followup = safeLlmFollowup ?? followupQuestionFor(intent, data.rawInput);
     events.push(event(run.id, "question", "waiting", followup));
     emit(runId, { type: "question", runId, message: followup });
     emit(runId, { type: "run_completed", runId, status: "needs_input" });
@@ -901,8 +905,11 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
     return { request, proposal: latest, run, changes: [], versions: findProposals(requestId) };
   }
   if (!latest) {
-    // needs_input 会话的补充目标（agent-ui P3）：优先合并已有意图，配置了大模型时先调 LLM 理解补充，
-    // 失败或未配置再回退规则修订 + 拼接全文规则理解；仍缺字段时把新识别出的信息落库防丢。
+    // needs_input 会话的补充目标（agent-ui P3）：
+    // - 聚合所有历史 user_message，确保第 3 轮不会忘掉第 2 轮说过的用途；
+    // - 配置了大模型时先调 LLM 理解补充，失败或未配置再回退规则修订 + 全文规则理解；
+    // - 防死循环守卫：预算已知且已追问过（或用户明确说“随便/直接配/都行/不是说了吗”）时，
+    //   不再反复追问，直接以“综合实用”生成均衡方案供用户微调。
     const mergeFollowupIntent = (base: StructuredIntent, next: StructuredIntent): StructuredIntent => ({
       budgetCents: next.budgetCents ?? base.budgetCents,
       useCases: [...new Set([...base.useCases, ...next.useCases])],
@@ -911,6 +918,12 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
       constraints: [...new Set([...base.constraints, ...next.constraints])],
       region: next.region || base.region,
     });
+
+    const historyMessages = listAgentEventLog(requestId)
+      .filter((entry) => entry.payload.type === "user_message")
+      .map((entry) => (entry.payload as { type: "user_message"; text: string }).text.trim())
+      .filter(Boolean);
+    const combinedUserInput = [...new Set([request.rawInput.trim(), ...historyMessages, instruction.trim()].filter(Boolean))].join("；");
 
     let accumulated = request.intent;
     let followupFromLlm: string | undefined;
@@ -923,7 +936,7 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
       });
       const llmResult = await withLlmDeadline(
         parseIntentWithLlm({
-          rawInput: `${request.rawInput}；${instruction}`,
+          rawInput: combinedUserInput,
           explicitBudgetYuan: accumulated.budgetCents !== null ? accumulated.budgetCents / 100 : null,
           config: llmConfig,
           thinking: "disabled",
@@ -966,7 +979,7 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
 
     if (!updatedIntent) {
       const merged = parseDesignIntent({
-        rawInput: `${request.rawInput}；${instruction}`,
+        rawInput: combinedUserInput,
         budgetCents: accumulated.budgetCents,
         region: accumulated.region,
       });
@@ -977,10 +990,28 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
       }
     }
 
+    // 硬防死循环：预算已知且已追问过（或用户表示“直接配 / 不是说了吗 / 随便”）时不再反复追问
+    if (
+      !updatedIntent &&
+      accumulated.budgetCents !== null &&
+      (countAgentRuns(requestId) >= 2 || /已经说了|不是说了|说过|随便|直接配|都行|无所谓|没要求/.test(instruction))
+    ) {
+      accumulated = {
+        ...accumulated,
+        useCases: accumulated.useCases.length > 0 ? accumulated.useCases : ["综合实用"],
+      };
+      updatedIntent = accumulated;
+      note = "已按你的预算与现有要求先给出一套均衡实用方案，后续可随时按具体用途微调。";
+    }
+
     if (!updatedIntent) {
       // 哪怕仍缺字段，也先把新识别出来的字段落库，避免下一轮丢掉用户说过的信息
       updateDesignRequestIntent(requestId, accumulated, "needs_input");
-      const stillMissing = followupFromLlm ?? followupQuestionFor(accumulated);
+      const safeLlmFollowup =
+        followupFromLlm && !(hasExplicitNoAppearance(accumulated, combinedUserInput) && /外观|颜值/.test(followupFromLlm))
+          ? followupFromLlm
+          : undefined;
+      const stillMissing = safeLlmFollowup ?? followupQuestionFor(accumulated, combinedUserInput);
       events.push(event(run.id, "question", "waiting", stillMissing));
       emitRig({ type: "question", runId, message: stillMissing });
       emitRig({ type: "run_completed", runId, status: "needs_input" });

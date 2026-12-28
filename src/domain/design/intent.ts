@@ -9,6 +9,10 @@ const budgetPatterns = [
   /(?:人民币|¥|￥)?\s*([\d.]+)\s*(万|w|千|元)?\s*预算/i,
 ];
 
+/** 显式“外观无要求”表达：识别后写入 constraints，追问与提示词一律不再提外观 */
+export const NO_APPEARANCE_PREFERENCE_RE =
+  /(?:外观|颜值|配色|机箱外观|好不好看)\s*(?:没要求|没有要求|无要求|无所谓|不挑|随便|不考虑|不在乎|不在意|都可以|都行)|(?:不考虑|不在乎|不在意|无所谓)\s*(?:外观|颜值|配色)/i;
+
 /** 中文数字归一（预算解析专用）："两万"→"2万"（M5 评测缺口） */
 const CHINESE_DIGIT: Record<string, string> = { 一: "1", 二: "2", 两: "2", 三: "3", 四: "4", 五: "5", 六: "6", 七: "7", 八: "8", 九: "9" };
 
@@ -76,6 +80,7 @@ export function parseDesignIntent(input: unknown): StructuredIntent {
     [/不要灯|无灯|不需要RGB/i, "不需要灯效"],
     [/静音|安静|噪音低/i, "优先安静"],
     [/显存|剪辑/i, "关注显存和生产力"],
+    [NO_APPEARANCE_PREFERENCE_RE, "外观无要求"],
   ]);
 
   return structuredIntentSchema.parse({
@@ -114,15 +119,26 @@ export function intentNeedsInput(intent: StructuredIntent): boolean {
   return intent.useCases.length === 0 || intent.budgetCents === null;
 }
 
-/** 按缺口生成一句针对性的追问（用途 → 预算 → 外观，一次只推进一个缺口） */
-export function followupQuestionFor(intent: StructuredIntent): string {
+/** 用户是否已明确表达过外观偏好或“外观无要求” */
+export function hasExplicitNoAppearance(intent: StructuredIntent, rawInput?: string): boolean {
+  if (intent.appearance.length > 0) return true;
+  if (intent.constraints.some((c) => /外观无要求|不考虑外观|外观没要求|外观无所谓/.test(c))) return true;
+  if (rawInput && NO_APPEARANCE_PREFERENCE_RE.test(rawInput)) return true;
+  return false;
+}
+
+/** 按缺口生成一句针对性的追问（只问缺失的那一项，绝不重复问外观） */
+export function followupQuestionFor(intent: StructuredIntent, rawInput?: string): string {
   if (intent.useCases.length === 0) {
-    return "先聊聊用途吧——这台机器主要拿来干什么？比如 3A 游戏、视频剪辑、写代码；外观有偏好也可以一起说（白色、海景房、安静都行）。";
+    return "主要拿来做什么？比如 3A 游戏、视频剪辑、AI 本地部署或日常办公，说一下用途我就直接出配置。";
   }
   if (intent.budgetCents === null) {
-    return `用途记下了（${intent.useCases.join("、")}）。预算大概什么范围？说个整数就行，比如「预算 8 千」「2 万以内」。`;
+    return `用途记下了（${intent.useCases.join("、")}）。预算大概多少？说个大致范围就行，比如「8 千」「1 万左右」。`;
   }
   if (intent.appearance.length === 0) {
+    if (hasExplicitNoAppearance(intent, rawInput)) {
+      return "目标清楚了，按实用优先直接开始搭配。";
+    }
     return `预算 ${Math.round(intent.budgetCents / 100)} 元配${intent.useCases.join("、")}没问题。外观有偏好吗？比如白色、海景房、安静——没有就直接开始搭配。`;
   }
   return "目标清楚了，开始检索目录。";
