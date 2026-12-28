@@ -16,6 +16,7 @@ import { allocateCategoryBudgets } from "@/domain/design/budget-allocation";
 import { existingPartCategories } from "@/domain/design/revision";
 import { isExcludedByDefault, resolveGeneration, type GenerationMatch } from "./generations";
 import { cnBrandMarketScore, matchTier12Brand } from "./brands";
+import { priceFreshnessOf } from "@/domain/price/cleaning";
 
 /**
  * 目录候选检索与排序（内核恢复计划 Task B；M2 分桶召回）。
@@ -52,6 +53,8 @@ export type VerifiedPriceFact = {
   /** 证据行 id（price_evidence.id），随候选摘要透出以便回溯 */
   evidenceIds: string[];
   capturedAt: string;
+  /** 新鲜度分层（可选；缺省时由 ranking 按 capturedAt 实时计算） */
+  freshness?: "fresh" | "aging";
 };
 
 /** 面向模型与日志的候选摘要（Task D：模型只允许看到这个形态） */
@@ -76,6 +79,8 @@ export type CandidateSummary = {
   tags?: string[];
   /** 运行时同芯片参考档位（仅排序/预算档位守卫使用，不写入 spec 或数据库） */
   effectiveTier?: number;
+  /** 已审核价格的新鲜度分层（fresh ≤7 天 / aging 8–30 天） */
+  priceFreshness?: "fresh" | "aging";
 };
 
 /** 候选摘要可携带的来源等级：sourceIds 由应用层按证据链回填，领域层保持纯函数 */
@@ -101,7 +106,6 @@ function missingFieldsOf(candidate: RankedCandidate): string[] {
   return required.filter((field) => candidate.spec[field] === undefined || candidate.spec[field] === null);
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** 档位项（无已审核价格时预算的落点）：贴合目标档位 +20，每偏一档 −5；高出目标 TIER_SLACK 档以上每档 −30 */
 const TIER_MATCH_BONUS = 20;
@@ -325,10 +329,26 @@ export function rankCandidates(
         }
       }
 
-      const ageDays = price ? (Date.parse(now) - Date.parse(price.capturedAt)) / DAY_MS : null;
-      if (ageDays !== null && Number.isFinite(ageDays) && ageDays <= 90) {
-        score += 5;
-        reasons.push("价格证据在 90 天内");
+      const freshnessInfo = price ? priceFreshnessOf(price.capturedAt, now) : null;
+      const priceFreshness: "fresh" | "aging" | undefined = price
+        ? price.freshness ??
+          (freshnessInfo?.status === "fresh"
+            ? "fresh"
+            : freshnessInfo?.status === "aging"
+              ? "aging"
+              : undefined)
+        : undefined;
+      if (freshnessInfo !== null && Number.isFinite(freshnessInfo.ageDays)) {
+        if (freshnessInfo.status === "fresh") {
+          score += 5;
+          reasons.push("行情新鲜（7 天内）");
+        } else if (freshnessInfo.status === "aging") {
+          score += 2;
+          reasons.push("行情超过 7 天（30 天内，购买前请复核）");
+        } else if (freshnessInfo.ageDays <= 90) {
+          score += 1;
+          reasons.push("行情较旧（超过 30 天）");
+        }
       }
 
       const haystack = [candidate.name, ...(candidate.nameZh ? [candidate.nameZh] : []), ...candidate.aliases, ...(candidate.tags ?? [])]
@@ -409,6 +429,7 @@ export function rankCandidates(
         ...(candidate.color !== undefined ? { color: candidate.color } : {}),
         ...(candidate.tags ? { tags: candidate.tags } : {}),
         ...(typeof effectiveTier === "number" ? { effectiveTier } : {}),
+        ...(priceFreshness ? { priceFreshness } : {}),
         __score: score,
         __perf: perfScore,
       };

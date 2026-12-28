@@ -17,6 +17,8 @@ export const priceEvidenceSourceSchema = z.enum([
   "manufacturer_page",
   /** 精选电商库维护的参考行情快照（经 CSV 导入并审核） */
   "curated_market",
+  /** 公开硬件行情页定期同步的市场均价参考快照 */
+  "market_quote",
 ]);
 export type PriceEvidenceSource = z.infer<typeof priceEvidenceSourceSchema>;
 

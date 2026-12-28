@@ -104,7 +104,7 @@ export function reviewPriceEvidence(
 }
 
 /** 方案价格上下文专用（内核恢复计划 Task C）：指定地区内已审核、已绑定产品的价格快照，新→旧 */
-export function listVerifiedPriceEvidence(options: { region: string }): PriceEvidenceRecord[] {
+export function listVerifiedPriceEvidence(options: { region: string; limit?: number }): PriceEvidenceRecord[] {
   return ensureDatabase()
     .select()
     .from(priceEvidence)
@@ -115,7 +115,7 @@ export function listVerifiedPriceEvidence(options: { region: string }): PriceEvi
       ),
     )
     .orderBy(desc(priceEvidence.capturedAt))
-    .limit(500)
+    .limit(options.limit ?? 5000)
     .all()
     .map(toRecord);
 }
