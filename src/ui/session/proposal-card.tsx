@@ -51,7 +51,10 @@ export function ProposalCard({
               <span className="session-part-price mono">
                 {formatYuanRange(item.priceEstimateLowCents, item.priceEstimateHighCents)}
                 {reference && (
-                  <span className="session-part-reference" title="AI 估算参考价，购买前请核实。不参与价格合计。">
+                  <span
+                    className="session-part-reference"
+                    title="AI 历史经验估价（非实时电商价，内存/固态近期波动较大，购买前请以电商实时价为准，不参与总价合计）"
+                  >
                     {formatReferencePrice(reference)}
                   </span>
                 )}

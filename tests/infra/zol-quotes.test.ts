@@ -4,6 +4,7 @@ import {
   matchZolQuoteToCatalog,
   parseZolMerchantPricePage,
   parseZolQuotePage,
+  summarizeZolMerchantPrices,
   zolPricePageUrl,
   type CatalogMatchEntry,
   type ZolRawQuote,
@@ -226,5 +227,20 @@ describe("ZOL strict SKU matcher", () => {
     expect(agg[0]?.canonicalProductId).toBe("ssd-tiplus-1t");
     expect(agg[0]?.medianPriceCents).toBe(49900);
     expect(agg[0]?.sampleCount).toBe(3);
+  });
+
+  it("flags 2-dealer bait spreads and trims outliers when >=3 dealer quotes exist", () => {
+    const url = "https://detail.zol.com.cn/2114/2113342/price.shtml";
+    const bait2 = summarizeZolMerchantPrices([117500, 233900], url)!;
+    expect(bait2.highSpread).toBe(true);
+    expect(bait2.spreadRatio).toBeCloseTo(233900 / 117500, 2);
+
+    const normal2 = summarizeZolMerchantPrices([192400, 195900], url)!;
+    expect(normal2.highSpread).toBe(false);
+
+    const outlier3 = summarizeZolMerchantPrices([50000, 230000, 240000], url)!;
+    expect(outlier3.medianPriceCents).toBe(235000);
+    expect(outlier3.sampleCount).toBe(2);
+    expect(outlier3.highSpread).toBe(false);
   });
 });

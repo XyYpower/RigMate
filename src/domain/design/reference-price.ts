@@ -31,7 +31,7 @@ export function guardReferencePrices(
   return prices.filter((price) => price.priceCents <= budgetCents);
 }
 
-/** 估算展示文案：永远带"参考/估算"字样，绝不伪装成已审核价格 */
+/** 估算展示文案：永远带"AI估价"字样，绝不伪装成已审核价格 */
 export function formatReferencePrice(price: ReferencePriceItem): string {
-  return `参考 ~¥${(price.priceCents / 100).toLocaleString("zh-CN", { maximumFractionDigits: 0 })}`;
+  return `AI估价 ~¥${(price.priceCents / 100).toLocaleString("zh-CN", { maximumFractionDigits: 0 })}`;
 }

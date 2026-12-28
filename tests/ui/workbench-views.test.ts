@@ -170,6 +170,40 @@ describe("预算标尺视图映射", () => {
     expect(empty.lowCents).toBeNull();
     expect(empty.state).toBe("unknown");
   });
+
+  it("仅部分配件已计价且小计未超预算时为 unknown（不误报在预算内）", () => {
+    const view = budgetRulerFrom(makeProposal({
+      budgetCents: 1_000_000,
+      estimatedLowCents: 651_100,
+      estimatedHighCents: 651_100,
+      items: [
+        makeItem({ category: "cpu", priceEstimateLowCents: 249_900, priceEstimateHighCents: 249_900 }),
+        makeItem({ category: "gpu", priceEstimateLowCents: 401_200, priceEstimateHighCents: 401_200 }),
+        makeItem({ category: "ram", priceEstimateLowCents: null, priceEstimateHighCents: null }),
+        makeItem({ category: "motherboard", priceEstimateLowCents: null, priceEstimateHighCents: null }),
+      ],
+    }));
+    expect(view.state).toBe("unknown");
+    expect(view.midpointCents).toBeNull();
+    expect(view.pricedItemCount).toBe(2);
+    expect(view.totalItemCount).toBe(4);
+  });
+
+  it("仅部分配件已计价但小计已超预算时为 over", () => {
+    const view = budgetRulerFrom(makeProposal({
+      budgetCents: 1_000_000,
+      estimatedLowCents: 1_100_000,
+      estimatedHighCents: 1_100_000,
+      items: [
+        makeItem({ category: "cpu", priceEstimateLowCents: 400_000, priceEstimateHighCents: 400_000 }),
+        makeItem({ category: "gpu", priceEstimateLowCents: 700_000, priceEstimateHighCents: 700_000 }),
+        makeItem({ category: "ram", priceEstimateLowCents: null, priceEstimateHighCents: null }),
+      ],
+    }));
+    expect(view.state).toBe("over");
+    expect(view.pricedItemCount).toBe(2);
+    expect(view.totalItemCount).toBe(3);
+  });
 });
 
 describe("核验台视图映射", () => {

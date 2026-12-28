@@ -223,16 +223,21 @@ export function generateDesignProposal(input: DesignGenerationInput): DesignGene
   const budget = input.intent.budgetCents;
   const excludedLabels = [...exclude].map((category) => BUILD_CATEGORY_LABELS[category] ?? category);
   const missingLabels = missingCategories.map((category) => BUILD_CATEGORY_LABELS[category] ?? category);
+  const isPartialPricing = priced.length > 0 && priced.length < picked.length;
   const budgetFit =
     budget === null
       ? null
       : estimatedHighCents === null || estimatedLowCents === null
         ? "暂无已审核价格证据，预算结论待价格证据录入。"
-        : estimatedHighCents <= budget
-          ? "已审核价格合计在预算内，剩余空间可优先升级显卡或存储。"
-          : estimatedLowCents > budget
-            ? "已审核价格合计已超出预算，建议进入 DIY 下调显卡或存储档位。"
-            : "价格合计横跨预算线，最终价格以购买前核实为准。";
+        : isPartialPricing
+          ? estimatedLowCents > budget
+            ? `仅已计价的 ${priced.length}/${picked.length} 件配件合计已超出预算，建议进入 DIY 下调档位。`
+            : `当前仅 ${priced.length}/${picked.length} 件有已审核价格（小计 ¥${Math.round(estimatedLowCents / 100).toLocaleString("zh-CN")}），其余配件待报价，整机是否超预算请结合实际电商价核实。`
+          : estimatedHighCents <= budget
+            ? "已审核价格合计在预算内，剩余空间可优先升级显卡或存储。"
+            : estimatedLowCents > budget
+              ? "已审核价格合计已超出预算，建议进入 DIY 下调显卡或存储档位。"
+              : "价格合计横跨预算线，最终价格以购买前核实为准。";
 
   const hasAgingPrice = picked.some(
     ({ candidate, item }) => item.priceEstimateLowCents !== null && candidate.priceFreshness === "aging",
@@ -240,9 +245,11 @@ export function generateDesignProposal(input: DesignGenerationInput): DesignGene
   const unknowns = [
     estimatedLowCents === null
       ? "暂无已审核价格证据：价格上下限为空，不会用源码常量或经验值代替。"
-      : hasAgingPrice
-        ? "价格来自市场均价参考快照（部分配件报价已超过 7 天），非实时成交价；购买前请再核实。"
-        : "价格来自 7 天内市场均价参考快照，非实时成交价；购买前请再核实。",
+      : isPartialPricing
+        ? `当前仅 ${priced.length}/${picked.length} 件有已审核市场参考价，其余配件价格待确认（灰色 AI 估价非实时电商价，内存/固态近期波动较大，下单前请以电商实时价为准）。`
+        : hasAgingPrice
+          ? "价格来自市场均价参考快照（部分配件报价已超过 7 天），非实时成交价；购买前请再核实。"
+          : "价格来自 7 天内市场均价参考快照，非实时成交价；购买前请再核实。",
     ...(missingLabels.length > 0
       ? [`以下类别暂无质量达标（verified/supported）的目录候选：${missingLabels.join("、")}。`]
       : []),

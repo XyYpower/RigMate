@@ -191,8 +191,13 @@ async function main(): Promise<void> {
     const minYuan = Math.round(summary.minPriceCents / 100);
     const maxYuan = Math.round(summary.maxPriceCents / 100);
     const refLabel = target.listRefPriceCents ? `参考价(弃用) ¥${Math.round(target.listRefPriceCents / 100)}` : "无参考价";
+    const flagSuffix = summary.highSpread
+      ? ` [商家价差过大(${summary.spreadRatio.toFixed(2)}x)，仅入待审]`
+      : suspectBait
+        ? " [疑似引流/异常，仅入待审]"
+        : "";
     console.log(
-      `  [${target.category}] ${target.productName} | ${refLabel} -> 商家报价 ¥${medYuan} (${summary.sampleCount}家, ¥${minYuan}-¥${maxYuan})${suspectBait ? " [疑似引流/异常，仅入待审]" : ""}`,
+      `  [${target.category}] ${target.productName} | ${refLabel} -> 商家报价 ¥${medYuan} (${summary.sampleCount}家, ¥${minYuan}-¥${maxYuan})${flagSuffix}`,
     );
 
     if (!args.write || !db) continue;
@@ -227,12 +232,14 @@ async function main(): Promise<void> {
     }
 
     const swing = detectAbnormalSwing(summary.medianPriceCents, latestVerified?.priceCents ?? null, 0.4);
-    const needsManualReview = swing.flagged || suspectBait;
-    const note = suspectBait
-      ? `ZOL 经销商报价中位数（${summary.sampleCount} 家样本，区间 ¥${minYuan}-¥${maxYuan}）｜相对参考价偏离异常（${((refRatio ?? 0) * 100).toFixed(0)}%），待人工复核`
-      : swing.flagged
-        ? `ZOL 经销商报价中位数（${summary.sampleCount} 家样本，区间 ¥${minYuan}-¥${maxYuan}；已剔除发售价/参考价）｜异常跳变 ${((swing.changeRatio ?? 0) * 100).toFixed(1)}%，待人工复核`
-        : `ZOL 经销商报价中位数（${summary.sampleCount} 家样本，区间 ¥${minYuan}-¥${maxYuan}；已剔除发售价/参考价）`;
+    const needsManualReview = swing.flagged || suspectBait || summary.highSpread;
+    const note = summary.highSpread
+      ? `ZOL 经销商报价中位数（${summary.sampleCount} 家样本，区间 ¥${minYuan}-¥${maxYuan}）｜商家价差过大（${summary.spreadRatio.toFixed(2)}x，疑似含引流低价），待人工复核`
+      : suspectBait
+        ? `ZOL 经销商报价中位数（${summary.sampleCount} 家样本，区间 ¥${minYuan}-¥${maxYuan}）｜相对参考价偏离异常（${((refRatio ?? 0) * 100).toFixed(0)}%），待人工复核`
+        : swing.flagged
+          ? `ZOL 经销商报价中位数（${summary.sampleCount} 家样本，区间 ¥${minYuan}-¥${maxYuan}；已剔除发售价/参考价）｜异常跳变 ${((swing.changeRatio ?? 0) * 100).toFixed(1)}%，待人工复核`
+          : `ZOL 经销商报价中位数（${summary.sampleCount} 家样本，区间 ¥${minYuan}-¥${maxYuan}；已剔除发售价/参考价）`;
 
     const record = addPriceEvidence({
       category: target.category,

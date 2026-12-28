@@ -42,6 +42,8 @@ export type BudgetRulerView = {
   highCents: number | null;
   midpointCents: number | null;
   state: "unknown" | "within" | "crossing" | "over";
+  pricedItemCount?: number;
+  totalItemCount?: number;
 };
 
 /** 核验台条目：按 conflict → attention → unknown → pass 排序呈现 */

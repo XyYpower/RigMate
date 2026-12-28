@@ -20,10 +20,28 @@ export function emptyBudgetRulerView(): BudgetRulerView {
   return { budgetCents: null, lowCents: null, highCents: null, midpointCents: null, state: "unknown" };
 }
 
-/** DesignProposal → 标尺视图：预算缺失或估算缺失都是 unknown，不猜 */
+function isPartialView(view: BudgetRulerView): boolean {
+  return (view.totalItemCount ?? 0) > 0 && (view.pricedItemCount ?? 0) > 0 && (view.pricedItemCount ?? 0) < (view.totalItemCount ?? 0);
+}
+
+function stateLabelFor(view: BudgetRulerView): string {
+  if (view.budgetCents === null) return "未设置预算";
+  if (isPartialView(view)) {
+    return view.state === "over" ? "仅已计价件已超预算" : "部分已计价 · 无法判断";
+  }
+  return STATE_LABEL[view.state];
+}
+
+/** DesignProposal → 标尺视图：预算缺失、估算缺失或仅部分计价时不得误判为"在预算内" */
 export function budgetRulerFrom(proposal: DesignProposal): BudgetRulerView {
   const low = proposal.estimatedLowCents;
   const high = proposal.estimatedHighCents;
+  const totalItemCount = proposal.items.length;
+  const pricedItemCount = proposal.items.filter(
+    (item) => item.priceEstimateLowCents !== null && item.priceEstimateHighCents !== null,
+  ).length;
+  const isPartial = totalItemCount > 0 && pricedItemCount > 0 && pricedItemCount < totalItemCount;
+
   if (proposal.budgetCents === null || low === null || high === null) {
     return {
       budgetCents: proposal.budgetCents,
@@ -31,6 +49,19 @@ export function budgetRulerFrom(proposal: DesignProposal): BudgetRulerView {
       highCents: high,
       midpointCents: null,
       state: "unknown",
+      pricedItemCount,
+      totalItemCount,
+    };
+  }
+  if (isPartial) {
+    return {
+      budgetCents: proposal.budgetCents,
+      lowCents: low,
+      highCents: high,
+      midpointCents: null,
+      state: low > proposal.budgetCents ? "over" : "unknown",
+      pricedItemCount,
+      totalItemCount,
     };
   }
   const state = low > proposal.budgetCents ? "over" : high > proposal.budgetCents ? "crossing" : "within";
@@ -40,24 +71,36 @@ export function budgetRulerFrom(proposal: DesignProposal): BudgetRulerView {
     highCents: high,
     midpointCents: Math.round((low + high) / 2),
     state,
+    pricedItemCount,
+    totalItemCount,
   };
 }
 
 function describeView(view: BudgetRulerView): string {
   const parts: string[] = [];
+  const partial = isPartialView(view);
   parts.push(view.budgetCents !== null ? `预算 ${formatYuanParts(view.budgetCents)}` : "未设置预算");
   if (view.lowCents !== null && view.highCents !== null) {
-    parts.push(`估算 ${formatYuanParts(view.lowCents)} 至 ${formatYuanParts(view.highCents)}`);
+    if (partial) {
+      parts.push(
+        view.lowCents === view.highCents
+          ? `已计 ${view.pricedItemCount}/${view.totalItemCount} 件 ${formatYuanParts(view.lowCents)}（其余待报价）`
+          : `已计 ${view.pricedItemCount}/${view.totalItemCount} 件 ${formatYuanParts(view.lowCents)} 至 ${formatYuanParts(view.highCents)}（其余待报价）`,
+      );
+    } else {
+      parts.push(`估算 ${formatYuanParts(view.lowCents)} 至 ${formatYuanParts(view.highCents)}`);
+    }
   } else {
     parts.push("估算待生成");
   }
   if (view.midpointCents !== null) parts.push(`中值 ${formatYuanParts(view.midpointCents)}`);
-  parts.push(view.budgetCents === null ? "未设置预算" : STATE_LABEL[view.state]);
+  parts.push(stateLabelFor(view));
   return `预算标尺：${parts.join("；")}`;
 }
 
 export function BudgetRuler({ view }: { view: BudgetRulerView }) {
   const hasScale = view.budgetCents !== null && view.lowCents !== null && view.highCents !== null;
+  const partial = isPartialView(view);
   const scaleMin = hasScale
     ? Math.min(view.budgetCents!, view.lowCents!)
     : 0;
@@ -75,7 +118,7 @@ export function BudgetRuler({ view }: { view: BudgetRulerView }) {
       <div className="budget-ruler-head">
         <h2>预算标尺</h2>
         <span className={`budget-ruler-state state-${view.state}`}>
-          {view.budgetCents === null ? "未设置预算" : STATE_LABEL[view.state]}
+          {stateLabelFor(view)}
         </span>
       </div>
       <div className="budget-ruler-track" aria-hidden={hasScale ? undefined : true}>
@@ -103,7 +146,11 @@ export function BudgetRuler({ view }: { view: BudgetRulerView }) {
         )}
         {view.lowCents !== null && view.highCents !== null ? (
           <span className="budget-ruler-range">
-            估算 {formatYuanParts(view.lowCents)} ～ {formatYuanParts(view.highCents)}
+            {partial
+              ? view.lowCents === view.highCents
+                ? `已计 ${view.pricedItemCount}/${view.totalItemCount} 件 ${formatYuanParts(view.lowCents)}（其余待报价）`
+                : `已计 ${view.pricedItemCount}/${view.totalItemCount} 件 ${formatYuanParts(view.lowCents)} ～ ${formatYuanParts(view.highCents)}（其余待报价）`
+              : `估算 ${formatYuanParts(view.lowCents)} ～ ${formatYuanParts(view.highCents)}`}
           </span>
         ) : (
           <span className="budget-ruler-range">估算待生成</span>

@@ -214,8 +214,49 @@ export type ZolMerchantPriceSummary = {
   minPriceCents: number;
   maxPriceCents: number;
   sampleCount: number;
+  spreadRatio: number;
+  highSpread: boolean;
   evidenceUrl: string;
 };
+
+/**
+ * 汇总 ZOL 商家报价：
+ * - ≥3 条且价差 >1.5x 时先按粗中位数剔除 <0.6x 或 >1.6x 的极端离群点；
+ * - 最终仍有 ≥2 条且 max/min > 1.45 时标记 highSpread=true（拦截 2 家钓鱼低价+正常价假中点）。
+ */
+export function summarizeZolMerchantPrices(
+  prices: readonly number[],
+  evidenceUrl: string,
+): ZolMerchantPriceSummary | null {
+  if (prices.length === 0) return null;
+  let finalSorted = [...prices].sort((a, b) => a - b);
+  const rawMin = finalSorted[0]!;
+  const rawMax = finalSorted[finalSorted.length - 1]!;
+  if (finalSorted.length >= 3 && rawMin > 0 && rawMax / rawMin > 1.5) {
+    const rawMed = trimmedMedianCents(finalSorted);
+    if (rawMed !== null) {
+      const filtered = finalSorted.filter((p) => p >= rawMed * 0.6 && p <= rawMed * 1.6);
+      if (filtered.length >= 1) {
+        finalSorted = filtered;
+      }
+    }
+  }
+  const medianPriceCents = trimmedMedianCents(finalSorted);
+  if (medianPriceCents === null) return null;
+  const minPriceCents = finalSorted[0]!;
+  const maxPriceCents = finalSorted[finalSorted.length - 1]!;
+  const spreadRatio = minPriceCents > 0 ? maxPriceCents / minPriceCents : 1;
+  const highSpread = finalSorted.length >= 2 && spreadRatio > 1.45;
+  return {
+    medianPriceCents,
+    minPriceCents,
+    maxPriceCents,
+    sampleCount: finalSorted.length,
+    spreadRatio,
+    highSpread,
+    evidenceUrl,
+  };
+}
 
 /**
  * 礼貌抓取单个 ZOL SKU 的真实商家报价：
@@ -265,19 +306,9 @@ export async function fetchZolMerchantPrices(
   }
 
   if (collected.length === 0) return { ok: true, data: null };
-  const sorted = [...collected].sort((a, b) => a - b);
-  const medianPriceCents = trimmedMedianCents(sorted);
-  if (medianPriceCents === null) return { ok: true, data: null };
-
   return {
     ok: true,
-    data: {
-      medianPriceCents,
-      minPriceCents: sorted[0]!,
-      maxPriceCents: sorted[sorted.length - 1]!,
-      sampleCount: sorted.length,
-      evidenceUrl: baseUrl,
-    },
+    data: summarizeZolMerchantPrices(collected, baseUrl),
   };
 }
 

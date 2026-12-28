@@ -109,7 +109,7 @@ export function BuildPartsTable({
                       return reference ? (
                         <span
                           className="build-parts-reference"
-                          title="AI 估算参考价，购买前请核实。不参与价格合计。"
+                          title="AI 历史经验估价（非实时电商价，内存/固态近期波动较大，购买前请以电商实时价为准，不参与总价合计）"
                         >
                           {formatReferencePrice(reference)}
                         </span>

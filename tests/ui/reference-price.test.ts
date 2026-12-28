@@ -41,7 +41,7 @@ describe("guardReferencePrices", () => {
 });
 
 describe("formatReferencePrice", () => {
-  it("永远带参考字样与估算波浪号", () => {
-    expect(formatReferencePrice(prices[1]!)).toBe("参考 ~¥4,899");
+  it("永远带 AI估价 字样与估算波浪号", () => {
+    expect(formatReferencePrice(prices[1]!)).toBe("AI估价 ~¥4,899");
   });
 });
