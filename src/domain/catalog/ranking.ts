@@ -15,6 +15,7 @@ import { budgetTargetTiers, isTieredCategory, TIER_SLACK } from "@/domain/design
 import { allocateCategoryBudgets } from "@/domain/design/budget-allocation";
 import { existingPartCategories } from "@/domain/design/revision";
 import { isExcludedByDefault, resolveGeneration, type GenerationMatch } from "./generations";
+import { cnBrandMarketScore } from "./brands";
 
 /**
  * 目录候选检索与排序（内核恢复计划 Task B；M2 分桶召回）。
@@ -37,6 +38,8 @@ export type RankedCandidate = {
   qualityStatus: PublishStatus;
   /** 中文展示名（可选，展示层数据；只参与召回匹配，不参与规格） */
   nameZh?: string | null;
+  /** 厂商名（可选，用于国内主流品牌排序微调） */
+  manufacturer?: string | null;
   /** 电商化属性（v16，可选）：颜色与结构化卖点标签，用于精准筛选匹配 */
   color?: string | null;
   tags?: string[];
@@ -315,6 +318,17 @@ export function rankCandidates(
         reasons.push(generation.reason);
       }
 
+      // 中国大陆零售主流度微调（御三家/国内常见牌优先，偏海外/小众默认靠后；不盖过兼容、预算和用户点名）
+      const brandRank = cnBrandMarketScore(candidate.category, candidate.manufacturer, candidate.nameZh ?? candidate.name);
+      if (brandRank.score !== 0) {
+        score += brandRank.score;
+        if (brandRank.tier === "cn_tier1") reasons.push("国内一线主流品牌");
+        if (brandRank.tier === "overseas") reasons.push("海外/国内小众品牌（默认靠后）");
+      }
+
+      const rawPerf = candidate.spec["perfScore"];
+      const perfScore = typeof rawPerf === "number" && Number.isFinite(rawPerf) ? rawPerf : -1;
+
       return {
         canonicalId: candidate.id,
         category: candidate.category,
@@ -330,17 +344,20 @@ export function rankCandidates(
         ...(candidate.color !== undefined ? { color: candidate.color } : {}),
         ...(candidate.tags ? { tags: candidate.tags } : {}),
         __score: score,
+        __perf: perfScore,
       };
     })
     .sort(
       (a, b) =>
         b.__score - a.__score ||
         (b.priceCents ?? -1) - (a.priceCents ?? -1) ||
+        b.__perf - a.__perf ||
         a.canonicalId.localeCompare(b.canonicalId),
     )
     .map((scored) => {
-      const { __score, ...summary } = scored;
+      const { __score, __perf, ...summary } = scored;
       void __score;
+      void __perf;
       return summary;
     });
 }

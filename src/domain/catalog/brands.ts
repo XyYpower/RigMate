@@ -1,3 +1,5 @@
+import type { BuildItemCategory } from "@/domain/build/types";
+
 /**
  * 消费级 PC 硬件一二线品牌名录（纯字典 + 匹配纯函数）。
  *
@@ -121,10 +123,86 @@ export function matchTier12Brand(
   const title = name?.trim().toLowerCase() ?? "";
   if (title) {
     for (const brand of TIER12_BRANDS) {
-      if (brand.aliases.some((alias) => alias.length >= 3 && startsWithAlias(title, alias))) {
+      // 中文品牌名普遍为 2 个汉字（华硕/微星/技嘉/华擎/海韵/利民…），放行 ≥2 汉字或 ≥3 英文字符
+      if (brand.aliases.some((alias) => (alias.length >= 3 || /[\u4e00-\u9fff]{2}/.test(alias)) && startsWithAlias(title, alias))) {
         return { canonical: brand.canonical, zh: brand.zh };
       }
     }
   }
   return null;
+}
+
+export type CnBrandMarketTier = "cn_tier1" | "cn_tier2" | "overseas" | "neutral";
+
+const CN_BRAND_TIERS: Partial<
+  Record<BuildItemCategory, { cn_tier1: readonly string[]; cn_tier2: readonly string[]; overseas: readonly string[] }>
+> = {
+  motherboard: {
+    cn_tier1: ["ASUS", "MSI", "Gigabyte"],
+    cn_tier2: ["Colorful", "Maxsun"],
+    overseas: ["ASRock", "Biostar", "EVGA", "NZXT", "Sapphire"],
+  },
+  gpu: {
+    cn_tier1: ["ASUS", "MSI", "Gigabyte", "Colorful", "NVIDIA", "AMD"],
+    cn_tier2: ["Sapphire", "GALAX", "Zotac", "Inno3D", "Yeston", "Maxsun", "PowerColor", "XFX", "Intel"],
+    overseas: ["PNY", "Palit", "Gainward", "EVGA", "ASRock"],
+  },
+  ram: {
+    cn_tier1: ["Kingston", "G.Skill", "Corsair", "ADATA", "Gloway", "KingBank"],
+    cn_tier2: ["TEAMGROUP", "Crucial", "Lexar", "Asgard", "Biwin", "Apacer"],
+    overseas: ["Patriot", "KLEVV", "PNY"],
+  },
+  storage: {
+    cn_tier1: ["Samsung", "Zhitai", "Western Digital", "Kioxia", "Kingston", "SK Hynix"],
+    cn_tier2: ["Crucial", "Lexar", "Fanxiang", "Acer", "Biwin", "ADATA", "TEAMGROUP", "Netac", "Seagate"],
+    overseas: ["Sabrent", "Solidigm", "Corsair", "PNY", "Patriot"],
+  },
+  psu: {
+    cn_tier1: ["Seasonic", "Super Flower", "ASUS", "MSI", "Gigabyte", "Great Wall", "Huntkey", "Corsair"],
+    cn_tier2: ["FSP", "SAMA", "Segotep", "DeepCool", "Thermalright", "Lian Li", "Cooler Master", "1stPlayer", "Antec", "Thermaltake"],
+    overseas: ["EVGA", "be quiet!", "NZXT", "SilverStone"],
+  },
+  cooler: {
+    cn_tier1: ["Thermalright", "DeepCool", "Valkyrie", "ASUS", "MSI", "Jonsbo"],
+    cn_tier2: ["Cooler Master", "Lian Li", "Noctua", "ID-COOLING", "Phanteks", "Corsair", "SAMA"],
+    overseas: ["ARCTIC", "be quiet!", "NZXT", "Thermaltake", "Scythe", "Zalman", "SilverStone"],
+  },
+  case: {
+    cn_tier1: ["Lian Li", "Phanteks", "Jonsbo", "ASUS", "MSI", "SAMA", "Huntkey"],
+    cn_tier2: ["DeepCool", "Valkyrie", "Cooler Master", "Corsair", "Fractal Design", "NZXT", "Antec", "Thermaltake", "Geometric Future"],
+    overseas: ["HYTE", "Montech", "be quiet!", "SilverStone"],
+  },
+};
+
+const CN_BRAND_SCORE: Record<CnBrandMarketTier, number> = {
+  cn_tier1: 4,
+  cn_tier2: 2,
+  neutral: 0,
+  overseas: -4,
+};
+
+/**
+ * 中国大陆零售主流度微调分（+4 / +2 / 0 / -4）：
+ * - 仅在默认推荐排序中让御三家与国内高频品牌优先、偏海外/小众品牌靠后；
+ * - 绝不盖过兼容阻断、预算控制、世代优先与用户明确点名。
+ */
+export function cnBrandMarketScore(
+  category: BuildItemCategory,
+  manufacturer?: string | null,
+  name?: string | null,
+): { score: number; tier: CnBrandMarketTier; brand: string | null } {
+  const matched = matchTier12Brand(manufacturer, name);
+  if (!matched) return { score: 0, tier: "neutral", brand: null };
+  const table = CN_BRAND_TIERS[category];
+  if (!table) return { score: 0, tier: "neutral", brand: matched.canonical };
+  if (table.cn_tier1.includes(matched.canonical)) {
+    return { score: CN_BRAND_SCORE.cn_tier1, tier: "cn_tier1", brand: matched.canonical };
+  }
+  if (table.cn_tier2.includes(matched.canonical)) {
+    return { score: CN_BRAND_SCORE.cn_tier2, tier: "cn_tier2", brand: matched.canonical };
+  }
+  if (table.overseas.includes(matched.canonical)) {
+    return { score: CN_BRAND_SCORE.overseas, tier: "overseas", brand: matched.canonical };
+  }
+  return { score: 0, tier: "neutral", brand: matched.canonical };
 }
