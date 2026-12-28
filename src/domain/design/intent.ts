@@ -55,6 +55,8 @@ export function parseDesignIntent(input: unknown): StructuredIntent {
     [/开发|编程|代码|虚拟机/i, "开发"],
     [/办公|文档|网课/i, "办公"],
     [/(?:ai|人工智能|stable\s*diffusion|sd|midjourney|mj)[\s]*(?:绘图|画画|作图|绘画)|绘图|画图/i, "AI 绘图"],
+    [/(?:本地部署|大模型|ollama|comfyui|深度学习|炼丹|ai\s*(?:部署|推理|训练|本地|计算)|跑\s*ai)/i, "AI 本地部署"],
+    [/生产力|3d\s*建模|三维建模|渲染|blender|c4d|cad/i, "生产力"],
     [/直播|开播/i, "直播"],
   ]);
   const appearance = collectMatches(raw, [

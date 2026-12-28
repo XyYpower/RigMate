@@ -901,33 +901,93 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
     return { request, proposal: latest, run, changes: [], versions: findProposals(requestId) };
   }
   if (!latest) {
-    // needs_input 会话的补充目标（agent-ui P3）：不再挡回，走意图修订 + 重新生成；
-    // 规则修订理解不了时，把补充并入原始描述做一次完整规则理解兜底
-    const rules = reviseIntentWithRules(request.intent, instruction);
-    if (rules.ok) {
-      updatedIntent = rules.intent;
-      note = `已理解补充：${rules.changes.join("；")}。`;
-      revisionChanges = rules.changes;
-    } else {
+    // needs_input 会话的补充目标（agent-ui P3）：优先合并已有意图，配置了大模型时先调 LLM 理解补充，
+    // 失败或未配置再回退规则修订 + 拼接全文规则理解；仍缺字段时把新识别出的信息落库防丢。
+    const mergeFollowupIntent = (base: StructuredIntent, next: StructuredIntent): StructuredIntent => ({
+      budgetCents: next.budgetCents ?? base.budgetCents,
+      useCases: [...new Set([...base.useCases, ...next.useCases])],
+      appearance: [...new Set([...base.appearance, ...next.appearance])],
+      existingParts: [...new Set([...base.existingParts, ...next.existingParts])],
+      constraints: [...new Set([...base.constraints, ...next.constraints])],
+      region: next.region || base.region,
+    });
+
+    let accumulated = request.intent;
+    let followupFromLlm: string | undefined;
+
+    if (llmConfig) {
+      const followupStartedAt = now();
+      emitRig({
+        type: "tool_call", runId, tool: "parse_intent", state: "running",
+        detail: "正在结合补充信息理解需求。", resultIds: [], startedAt: followupStartedAt, finishedAt: null,
+      });
+      const llmResult = await withLlmDeadline(
+        parseIntentWithLlm({
+          rawInput: `${request.rawInput}；${instruction}`,
+          explicitBudgetYuan: accumulated.budgetCents !== null ? accumulated.budgetCents / 100 : null,
+          config: llmConfig,
+          thinking: "disabled",
+          maxTokens: 1500,
+        }),
+        LLM_FAIL("补充理解看门狗超时，已回退本地规则。"),
+        llmConfig,
+      );
+      if (llmResult.ok) {
+        accumulated = mergeFollowupIntent(accumulated, llmResult.data);
+        followupFromLlm = llmResult.followupQuestion;
+        emitRig({
+          type: "tool_call", runId, tool: "parse_intent", state: "done",
+          detail: "已结合补充信息理解需求。", resultIds: [], startedAt: followupStartedAt, finishedAt: now(),
+        });
+        if (!intentNeedsInput(accumulated)) {
+          updatedIntent = accumulated;
+          note = "已结合补充信息理解需求，开始搭配。";
+        }
+      } else {
+        console.warn("[design] AI 理解补充未成功：", llmResult.reason);
+        emitRig({
+          type: "tool_call", runId, tool: "parse_intent", state: "error",
+          detail: STEP_FAILURE_TEXT.intent, resultIds: [], startedAt: followupStartedAt, finishedAt: now(),
+        });
+      }
+    }
+
+    if (!updatedIntent) {
+      const rules = reviseIntentWithRules(accumulated, instruction);
+      if (rules.ok) {
+        accumulated = mergeFollowupIntent(accumulated, rules.intent);
+        revisionChanges = rules.changes;
+        if (!intentNeedsInput(accumulated)) {
+          updatedIntent = accumulated;
+          note = `已理解补充：${rules.changes.join("；")}。`;
+        }
+      }
+    }
+
+    if (!updatedIntent) {
       const merged = parseDesignIntent({
         rawInput: `${request.rawInput}；${instruction}`,
-        budgetCents: null,
-        region: request.intent.region,
+        budgetCents: accumulated.budgetCents,
+        region: accumulated.region,
       });
-      if (!intentNeedsInput(merged)) {
-        updatedIntent = merged;
+      accumulated = mergeFollowupIntent(accumulated, merged);
+      if (!intentNeedsInput(accumulated)) {
+        updatedIntent = accumulated;
         note = "已理解补充，预算与用途齐了，开始搭配。";
       }
     }
+
     if (!updatedIntent) {
-      const stillMissing = followupQuestionFor(request.intent);
+      // 哪怕仍缺字段，也先把新识别出来的字段落库，避免下一轮丢掉用户说过的信息
+      updateDesignRequestIntent(requestId, accumulated, "needs_input");
+      const stillMissing = followupFromLlm ?? followupQuestionFor(accumulated);
       events.push(event(run.id, "question", "waiting", stillMissing));
       emitRig({ type: "question", runId, message: stillMissing });
       emitRig({ type: "run_completed", runId, status: "needs_input" });
       run.status = "completed";
       run.completedAt = now();
       saveAgentRun(run);
-      return { request, proposal: null, run, changes: [], versions: [] };
+      return { request: { ...request, intent: accumulated }, proposal: null, run, changes: [], versions: [] };
     }
     events.push(event(run.id, "understanding", "started", "正在理解你的补充。"));
     events.push(event(run.id, "understanding", "completed", note));
