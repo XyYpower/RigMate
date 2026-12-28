@@ -29,7 +29,7 @@ export type MigrationResult = {
   refusedDowngrade: boolean;
 };
 
-export const LATEST_SCHEMA_VERSION = 15;
+export const LATEST_SCHEMA_VERSION = 16;
 
 export const MIGRATIONS: Migration[] = [
   {
@@ -426,6 +426,34 @@ export const MIGRATIONS: Migration[] = [
       if (!columns.map((column) => column.name).includes("reference_prices")) {
         db.run(sql`ALTER TABLE design_proposals ADD COLUMN reference_prices text NOT NULL DEFAULT '[]'`);
       }
+    },
+  },
+  {
+    version: 16,
+    name: "canonical_products 电商化扩展（color / tags / market_status / ref_price_cents / price_channel / price_updated_at + 活跃查询索引）",
+    up: (db) => {
+      const columns = db.all<{ name: string }>(sql`PRAGMA table_info(canonical_products)`);
+      const names = columns.map((column) => column.name);
+      if (!names.includes("color")) {
+        db.run(sql`ALTER TABLE canonical_products ADD COLUMN color text`);
+      }
+      if (!names.includes("tags")) {
+        db.run(sql`ALTER TABLE canonical_products ADD COLUMN tags text NOT NULL DEFAULT '[]'`);
+      }
+      if (!names.includes("market_status")) {
+        db.run(sql`ALTER TABLE canonical_products ADD COLUMN market_status text NOT NULL DEFAULT 'active'`);
+      }
+      if (!names.includes("ref_price_cents")) {
+        db.run(sql`ALTER TABLE canonical_products ADD COLUMN ref_price_cents integer`);
+      }
+      if (!names.includes("price_channel")) {
+        db.run(sql`ALTER TABLE canonical_products ADD COLUMN price_channel text`);
+      }
+      if (!names.includes("price_updated_at")) {
+        db.run(sql`ALTER TABLE canonical_products ADD COLUMN price_updated_at text`);
+      }
+      db.run(sql`CREATE INDEX IF NOT EXISTS idx_canonical_products_active
+        ON canonical_products(market_status, quality_status, category)`);
     },
   },
 ];

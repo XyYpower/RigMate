@@ -15,6 +15,8 @@ export const priceEvidenceSourceSchema = z.enum([
   "platform_api",
   /** 厂商公开产品页标价：机器采集未经人工，入账即 unreviewed */
   "manufacturer_page",
+  /** 精选电商库维护的参考行情快照（经 CSV 导入并审核） */
+  "curated_market",
 ]);
 export type PriceEvidenceSource = z.infer<typeof priceEvidenceSourceSchema>;
 

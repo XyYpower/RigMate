@@ -208,12 +208,48 @@ describe("v14：design_proposals.experience_advice 列（混合建议层）", ()
     const result = migrateSchema(db);
 
     expect(result.to).toBe(LATEST_SCHEMA_VERSION);
-    expect(result.applied.map((m) => m.version)).toEqual([14, 15]);
+    expect(result.applied.map((m) => m.version)).toEqual([14, 15, 16]);
     expect(columnNames(db, "design_proposals")).toContain("experience_advice");
     const legacy = db.all<{ experience_advice: string }>(
       sql`SELECT experience_advice FROM design_proposals WHERE id = 'p-legacy'`,
     );
     expect(JSON.parse(legacy[0]!.experience_advice)).toEqual([]);
+
+    const second = migrateSchema(db);
+    expect(second.applied).toEqual([]);
+  });
+});
+
+describe("v16：canonical_products 电商字段与活跃索引", () => {
+  it("v15 库升级后补齐 6 个电商列与活跃索引，旧行默认为 active 且幂等", () => {
+    const db = openFreshDb();
+    for (const migration of MIGRATIONS) {
+      if (migration.version <= 15) migration.up(db);
+    }
+    forceSchemaVersion(db, 15);
+    db.run(sql`INSERT INTO canonical_products (
+      id, category, name, aliases, spec, source, quality_status, created_at, updated_at
+    ) VALUES (
+      'cp-legacy16', 'gpu', 'RTX 4060', '[]', '{}', 'seed', 'supported',
+      '2026-10-28T00:00:00.000Z', '2026-10-28T00:00:00.000Z'
+    )`);
+
+    const result = migrateSchema(db);
+
+    expect(result.to).toBe(LATEST_SCHEMA_VERSION);
+    expect(result.applied.map((m) => m.version)).toEqual([16]);
+    const cols = columnNames(db, "canonical_products");
+    for (const col of ["color", "tags", "market_status", "ref_price_cents", "price_channel", "price_updated_at"]) {
+      expect(cols).toContain(col);
+    }
+    const indexes = db
+      .all<{ name: string }>(sql`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'canonical_products'`)
+      .map((row) => row.name);
+    expect(indexes).toContain("idx_canonical_products_active");
+    const legacy = db.all<{ market_status: string; tags: string; color: string | null; ref_price_cents: number | null }>(
+      sql`SELECT market_status, tags, color, ref_price_cents FROM canonical_products WHERE id = 'cp-legacy16'`,
+    );
+    expect(legacy[0]).toEqual({ market_status: "active", tags: "[]", color: null, ref_price_cents: null });
 
     const second = migrateSchema(db);
     expect(second.applied).toEqual([]);
@@ -242,12 +278,48 @@ describe("v15：design_proposals.reference_prices 列（独立估算层）", () 
     const result = migrateSchema(db);
 
     expect(result.to).toBe(LATEST_SCHEMA_VERSION);
-    expect(result.applied.map((m) => m.version)).toEqual([15]);
+    expect(result.applied.map((m) => m.version)).toEqual([15, 16]);
     expect(columnNames(db, "design_proposals")).toContain("reference_prices");
     const legacy = db.all<{ reference_prices: string }>(
       sql`SELECT reference_prices FROM design_proposals WHERE id = 'p-legacy15'`,
     );
     expect(JSON.parse(legacy[0]!.reference_prices)).toEqual([]);
+
+    const second = migrateSchema(db);
+    expect(second.applied).toEqual([]);
+  });
+});
+
+describe("v16：canonical_products 电商字段与活跃索引", () => {
+  it("v15 库升级后补齐 6 个电商列与活跃索引，旧行默认为 active 且幂等", () => {
+    const db = openFreshDb();
+    for (const migration of MIGRATIONS) {
+      if (migration.version <= 15) migration.up(db);
+    }
+    forceSchemaVersion(db, 15);
+    db.run(sql`INSERT INTO canonical_products (
+      id, category, name, aliases, spec, source, quality_status, created_at, updated_at
+    ) VALUES (
+      'cp-legacy16', 'gpu', 'RTX 4060', '[]', '{}', 'seed', 'supported',
+      '2026-10-28T00:00:00.000Z', '2026-10-28T00:00:00.000Z'
+    )`);
+
+    const result = migrateSchema(db);
+
+    expect(result.to).toBe(LATEST_SCHEMA_VERSION);
+    expect(result.applied.map((m) => m.version)).toEqual([16]);
+    const cols = columnNames(db, "canonical_products");
+    for (const col of ["color", "tags", "market_status", "ref_price_cents", "price_channel", "price_updated_at"]) {
+      expect(cols).toContain(col);
+    }
+    const indexes = db
+      .all<{ name: string }>(sql`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'canonical_products'`)
+      .map((row) => row.name);
+    expect(indexes).toContain("idx_canonical_products_active");
+    const legacy = db.all<{ market_status: string; tags: string; color: string | null; ref_price_cents: number | null }>(
+      sql`SELECT market_status, tags, color, ref_price_cents FROM canonical_products WHERE id = 'cp-legacy16'`,
+    );
+    expect(legacy[0]).toEqual({ market_status: "active", tags: "[]", color: null, ref_price_cents: null });
 
     const second = migrateSchema(db);
     expect(second.applied).toEqual([]);

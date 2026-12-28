@@ -3,6 +3,7 @@ import type { StructuredIntent } from "@/contracts/design";
 import type { CandidateSummary } from "@/domain/catalog/ranking";
 import { existingPartCategories } from "./revision";
 import { isOverBudget } from "./budget-tiers";
+import { allocateCategoryBudgets } from "./budget-allocation";
 import { transientItemOf, type CandidateQualityContext } from "./proposal";
 
 /**
@@ -137,19 +138,97 @@ export function composeCoherentPicks(input: ComposeInput): Partial<Record<BuildI
     if (pinned) choose(pinned);
   }
 
-  // 第二遍：其余类别按约束传播逐个挑选
+  // 第二遍：其余类别按约束传播逐个挑选；若后续仍有带价类别，同步留出最低余量避免提前花光整机预算
+  const budgetCents = input.intent.budgetCents;
+  const pinnedCategories = new Set(Object.keys(picks) as BuildItemCategory[]);
+  const minPriceByCategory = new Map<BuildItemCategory, number>();
+  for (const category of COMPOSE_ORDER) {
+    if (exclude.has(category) || pinnedCategories.has(category)) continue;
+    const priced = (input.byCategory.get(category) ?? [])
+      .map((candidate) => candidate.priceCents)
+      .filter((price): price is number => price !== null && price > 0);
+    if (priced.length > 0) minPriceByCategory.set(category, Math.min(...priced));
+  }
+
   for (const category of COMPOSE_ORDER) {
     if (exclude.has(category) || picks[category]) continue;
     const bucket = input.byCategory.get(category) ?? [];
     if (bucket.length === 0) continue;
+    const runningPriced = chosen.reduce((sum, entry) => sum + (entry.candidate.priceCents ?? 0), 0);
+    let minRemaining = 0;
+    for (const remainingCategory of COMPOSE_ORDER) {
+      if (remainingCategory === category || exclude.has(remainingCategory) || picks[remainingCategory]) continue;
+      minRemaining += minPriceByCategory.get(remainingCategory) ?? 0;
+    }
     let best: { candidate: CandidateSummary; score: ConstraintScore } | null = null;
     for (const candidate of orderForCategory(category, bucket, chosen)) {
       const item = transientItemOf(candidate, input.qualityContextByCanonicalId?.get(candidate.canonicalId));
-      const score = scoreOf(input.check, chosen, item, candidate, input.intent);
+      const baseScore = scoreOf(input.check, chosen, item, candidate, input.intent);
+      const exceedsTotal =
+        budgetCents !== null &&
+        budgetCents > 0 &&
+        candidate.priceCents !== null &&
+        runningPriced + candidate.priceCents + minRemaining > budgetCents;
+      const score: ConstraintScore = {
+        ...baseScore,
+        overBudget: baseScore.overBudget || exceedsTotal,
+      };
       if (!best || isCleaner(score, best.score)) best = { candidate, score };
       if (isClean(score)) break;
     }
     choose(best!.candidate);
   }
+
+  // 第三遍：确定性整机合价调优（仅当有已审核价格且合计超预算时生效，最多 16 步）
+  if (budgetCents !== null && budgetCents > 0) {
+    const categoryBudgets = allocateCategoryBudgets(input.intent, [...exclude]);
+    const blockCountOf = (list: readonly Chosen[]): number =>
+      input.check(list.map((entry) => entry.item)).filter((finding) => finding.status === "block").length;
+    const totalPricedOf = (list: readonly Chosen[]): number =>
+      list.reduce((sum, entry) => sum + (entry.candidate.priceCents ?? 0), 0);
+
+    for (let step = 0; step < 16; step += 1) {
+      const totalPriced = totalPricedOf(chosen);
+      if (totalPriced <= budgetCents) break;
+      const currentBlocks = blockCountOf(chosen);
+      const overage = totalPriced - budgetCents;
+
+      let bestSwap: { index: number; replacement: Chosen; score: number } | null = null;
+      for (let i = 0; i < chosen.length; i += 1) {
+        const current = chosen[i]!;
+        if (pinnedCategories.has(current.candidate.category)) continue;
+        if (current.candidate.priceCents === null) continue;
+        const target = categoryBudgets?.[current.candidate.category];
+        const overRatio = target && target > 0 ? current.candidate.priceCents / target : 1;
+        const cheaper = (input.byCategory.get(current.candidate.category) ?? [])
+          .filter(
+            (candidate) =>
+              candidate.canonicalId !== current.candidate.canonicalId &&
+              candidate.priceCents !== null &&
+              candidate.priceCents < current.candidate.priceCents!,
+          )
+          // 优先试"降价后刚好最接近目标"的候选（从贵到便宜）
+          .sort((a, b) => (b.priceCents ?? 0) - (a.priceCents ?? 0));
+
+        for (const candidate of cheaper) {
+          const item = transientItemOf(candidate, input.qualityContextByCanonicalId?.get(candidate.canonicalId));
+          const trial = [...chosen];
+          trial[i] = { candidate, item };
+          if (blockCountOf(trial) > currentBlocks) continue;
+          const saved = current.candidate.priceCents - (candidate.priceCents ?? 0);
+          const fitsNow = saved >= overage ? 1 : 0;
+          const swapScore = fitsNow * 100 + overRatio * 10 - (current.candidate.priceCents - saved) / Math.max(budgetCents, 1);
+          if (!bestSwap || swapScore > bestSwap.score) {
+            bestSwap = { index: i, replacement: { candidate, item }, score: swapScore };
+          }
+          if (fitsNow === 1) break;
+        }
+      }
+      if (!bestSwap) break;
+      chosen[bestSwap.index] = bestSwap.replacement;
+      picks[bestSwap.replacement.candidate.category] = bestSwap.replacement.candidate.canonicalId;
+    }
+  }
+
   return picks;
 }

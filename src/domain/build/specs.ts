@@ -60,12 +60,19 @@ export const ramSpecSchema = z.object({
   sticks: positiveIntSchema.optional(),
   /** 内存马甲高度（mm）：与散热器内存避让间隙比较 */
   heightMm: positiveIntSchema.optional(),
+  /** 电商筛选字段（可选）：总容量、标称频率、RGB 灯效 */
+  capacityGb: positiveIntSchema.optional(),
+  speedMhz: positiveIntSchema.optional(),
+  rgb: booleanSchema.optional(),
   perfScore: countSchema.optional(),
   tier: countSchema.optional(),
 });
 
 export const storageSpecSchema = z.object({
   interface: storageInterfaceSchema.optional(),
+  /** 电商筛选字段（可选）：容量 GB、PCIe 代际 */
+  capacityGb: positiveIntSchema.optional(),
+  pcieGen: positiveIntSchema.optional(),
   perfScore: countSchema.optional(),
   tier: countSchema.optional(),
 });
@@ -74,6 +81,10 @@ export const psuSpecSchema = z.object({
   ratedWatts: positiveIntSchema.optional(),
   pcie8pin: countSchema.optional(),
   twelveVhpwr: countSchema.optional(),
+  /** 电商筛选字段（可选）：认证等级、ATX 版本、模组形态 */
+  rating: z.string().trim().min(1).max(40).optional(),
+  atxVersion: z.string().trim().min(1).max(20).optional(),
+  modular: z.string().trim().min(1).max(20).optional(),
   perfScore: countSchema.optional(),
   tier: countSchema.optional(),
 });
@@ -83,6 +94,10 @@ export const coolerSpecSchema = z.object({
   heightMm: positiveIntSchema.optional(),
   /** 内存避让间隙（mm）：塔背到第一风扇的空间，内存马甲高度超过它即冲突 */
   memoryClearanceMm: positiveIntSchema.optional(),
+  /** 电商筛选字段（可选）：风冷/水冷、冷排尺寸、RGB 灯效 */
+  coolerType: z.enum(["air", "aio"]).optional(),
+  radiatorMm: positiveIntSchema.optional(),
+  rgb: booleanSchema.optional(),
   perfScore: countSchema.optional(),
   tier: countSchema.optional(),
 });
@@ -91,6 +106,8 @@ export const caseSpecSchema = z.object({
   supportedFormFactors: z.array(formFactorSchema).min(1).optional(),
   maxGpuLengthMm: positiveIntSchema.optional(),
   maxCoolerHeightMm: positiveIntSchema.optional(),
+  /** 电商筛选字段（可选）：机箱形态（海景房 / 中塔 / ITX 等） */
+  caseStyle: z.string().trim().min(1).max(40).optional(),
   perfScore: countSchema.optional(),
   tier: countSchema.optional(),
 });

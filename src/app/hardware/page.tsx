@@ -53,6 +53,9 @@ type CatalogHit = {
   spec: ItemSpec;
   source: string;
   refUrl?: string;
+  color?: string | null;
+  tags?: string[];
+  refPriceCents?: number | null;
 };
 
 type QualityOverview = {
@@ -80,8 +83,15 @@ const CATEGORY_PURPOSE: Record<string, string> = {
   case: "机箱决定部件能否放下，也影响风道、扩展和外观。",
 };
 
-/** 来源列（检索结果）：消费者可懂的三个词 */
-const SOURCE_SHORT: Record<string, string> = { seed: "内置精选", manual: "人工核验", buildcores: "已核数据" };
+/** 来源列（检索结果）：消费者可懂的标签 */
+const SOURCE_SHORT: Record<string, string> = {
+  curated: "精选在售",
+  hwagent: "精选规格",
+  manufacturer_cn: "官网规格",
+  seed: "内置精选",
+  manual: "人工核验",
+  buildcores: "已核数据",
+};
 
 /** 人话规格摘要；未知类别回退 JSON */
 function specSummary(category: string, spec: ItemSpec): string {
@@ -231,7 +241,11 @@ export default function HardwarePage() {
                     </a>
                   </td>
                   <td>{SOURCE_SHORT[hit.source] ?? hit.source}</td>
-                  <td className="hw-spec">{specSummary(hit.category, hit.spec)}</td>
+                  <td className="hw-spec">
+                    {specSummary(hit.category, hit.spec)}
+                    {hit.color ? ` · ${hit.color}` : ""}
+                    {hit.refPriceCents ? ` · 参考 ¥${Math.round(hit.refPriceCents / 100).toLocaleString("zh-CN")}` : ""}
+                  </td>
                 </tr>
               ))}
               {hits.length === 0 && (

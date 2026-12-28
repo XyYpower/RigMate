@@ -5,7 +5,13 @@ import { specSchemaByCategory } from "@/domain/build/specs";
 import { buildItemCategorySchema } from "@/domain/build/types";
 import { CATALOG as CATALOG_SEED, type CatalogEntry } from "@/domain/catalog/seed";
 import type { PublishStatus } from "@/domain/catalog/quality";
-import { loadCatalogEntries, resetCatalogDbCacheForTests , type CatalogSourceTag } from "@/infra/db/repositories/catalog-repository";
+import {
+  countCatalogEntries,
+  loadActiveCatalogEntries,
+  loadCatalogEntries,
+  resetCatalogDbCacheForTests,
+  type CatalogSourceTag,
+} from "@/infra/db/repositories/catalog-repository";
 import { manualCatalogFileSchema } from "./manual-csv";
 
 /**
@@ -148,6 +154,25 @@ export function loadSourcedCatalog(): {
     ],
     dbBacked: false,
   };
+}
+
+/**
+ * 方案生成热路径目录入口：优先只拉取活跃且通过质量门的精选 SKU（SQL 过滤，
+ * 跳过 2.6 万条 archived/partial 冷数据）；仅当全库为空（全新 e2e/未入库）时
+ * 才回退到 JSON 三层合并。
+ */
+export function loadActiveSourcedCatalog(): {
+  entries: (CatalogEntry & { source: CatalogSourceTag; qualityStatus: PublishStatus })[];
+  dbBacked: boolean;
+  totalCount: number;
+} {
+  const totalCount = countCatalogEntries();
+  if (totalCount === 0) {
+    const fallback = loadSourcedCatalog();
+    return { ...fallback, totalCount: fallback.entries.length };
+  }
+  const active = loadActiveCatalogEntries();
+  return { entries: active, dbBacked: true, totalCount };
 }
 
 export function resetBuildcoresCatalogCacheForTests(): void {

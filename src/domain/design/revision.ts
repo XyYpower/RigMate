@@ -80,6 +80,25 @@ export function reviseIntentWithRules(intent: StructuredIntent, instruction: str
     }
   }
 
+  // 无 LLM 时的确定性“点名换件”：例如「显卡换成 RTX 4060」「把 cpu 改成 9800X3D」
+  const swapMatch = instruction.match(
+    /(?:把)?\s*(处理器|cpu|主板|显卡|gpu|内存|固态|硬盘|存储|电源|散热器|散热|机箱)\s*(?:换成|改为|改成|换用)\s*([^，,。；;！？?!]+)/i,
+  );
+  if (swapMatch) {
+    const rawCategory = swapMatch[1]!.trim();
+    const targetModel = swapMatch[2]!.trim();
+    const hit = CATEGORY_KEYWORDS.find(([pattern]) => pattern.test(rawCategory));
+    if (hit && targetModel.length >= 2 && targetModel.length <= 80 && !/已有|保留|预算/.test(targetModel)) {
+      const label = hit[2];
+      const prefix = `指定${label}：`;
+      next.constraints = [
+        ...next.constraints.filter((item) => !item.startsWith(prefix)),
+        `${prefix}${targetModel}`,
+      ];
+      changes.push(`${label}改为指定型号「${targetModel}」`);
+    }
+  }
+
   if (changes.length === 0) return { ok: false };
   return { ok: true, intent: next, changes };
 }

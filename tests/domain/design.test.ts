@@ -84,7 +84,8 @@ describe("质量门候选检索（内核恢复 Task A/B）", () => {
       prices,
     );
     expect(tightBudget[0]!.canonicalId).toBe("gpu-rtx4060");
-    expect(tightBudget[0]!.retrievalReasons.join("；")).toContain("在预算内");
+    // 3000 元整机下，2399 元显卡低于整机上限但明显高于品类目标，不再谎称"在预算内"
+    expect(tightBudget[0]!.retrievalReasons.join("；")).toContain("高于品类目标");
     expect(highBudget.find((candidate) => candidate.canonicalId === "gpu-rtx4060")).toBeDefined();
   });
 

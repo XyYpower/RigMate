@@ -18,6 +18,7 @@ import {
 import {
   getCatalogSnapshot,
   setCatalogQualityStatus,
+  updateCatalogEcommerceMeta,
   upsertCatalogEntries,
   writeCatalogMerge,
 } from "../src/infra/db/repositories/catalog-repository";
@@ -167,15 +168,22 @@ function importToDb(loaded: LoadResult): void {
       spec: entry.spec,
       source: "hwagent" as const,
       nameZh: entry.nameZh,
+      manufacturer: entry.manufacturer,
+      color: entry.color,
+      tags: entry.tags,
       qualityStatus: "supported" as const,
       sourceVersion: HWAGENT_SOURCE_VERSION,
-      manufacturer: null,
     })),
   );
   // 重导刷新：hw-* 行由本脚本自有（同 cn/import.ts 对自动来源的语义），spec 整体替换
-  // 保证数据集更新（如补 perf_score）能落到已存在行上
+  // 保证数据集更新（如补 perf_score / 电商筛选字段）能落到已存在行上
   for (const entry of loaded.entries) {
     writeCatalogMerge(entry.id, entry.spec, "supported", HWAGENT_SOURCE_VERSION);
+    updateCatalogEcommerceMeta(entry.id, {
+      manufacturer: entry.manufacturer,
+      color: entry.color,
+      tags: entry.tags,
+    });
   }
   const quarantine = applyQuarantineToDb(loaded);
   recordCatalogImportRun({

@@ -115,7 +115,12 @@ function candidateToItem(
   quality: CandidateQualityContext | undefined,
   rationaleOverride?: string,
 ): ProposalItem {
-  const needsAppearanceConfirmation = intent.appearance.includes("白色") && ["gpu", "case"].includes(candidate.category);
+  const explicitWhite =
+    (candidate.color?.includes("白") ?? false) ||
+    (candidate.tags?.some((tag) => tag.includes("白")) ?? false) ||
+    /白色|雪白|冰川白|吹雪|冰雕|\bwhite\b|\bsnow\b/i.test(candidate.name);
+  const needsAppearanceConfirmation =
+    intent.appearance.includes("白色") && ["gpu", "case"].includes(candidate.category) && !explicitWhite;
   // 价格只认已审核证据：候选摘要的 priceCents 来自 verified 价格证据（Task C）；无证据 = null + unknown
   const priceCents = candidate.priceCents;
   const sourceLevel = candidate.qualityStatus === "verified" ? "verified_catalog" as const : "supported_catalog" as const;

@@ -43,6 +43,9 @@ export type MappedEntry = {
   name: string;
   aliases: string[];
   nameZh: string | null;
+  manufacturer: string | null;
+  color: string | null;
+  tags: string[];
   spec: SpecRecord;
   /** 数据集原始 id（hw- 前缀之前的部分），审计留痕用 */
   sourceId: string;
@@ -244,11 +247,17 @@ function mapGpu(raw: Raw): SpecRecord {
 function mapRam(raw: Raw): SpecRecord {
   const ddr = parseDdr(str(raw, "ddr"));
   const ramHeight = notNull(int(raw, "height_mm"));
+  const capacityGb = notNull(int(raw, "capacity_gb"));
+  const speedMhz = notNull(int(raw, "speed_mt"));
+  const rgb = raw.rgb;
   return {
     ...perfFields(raw),
     ...(ddr ? { ddrType: ddr } : {}),
     ...(notNull(int(raw, "sticks")) !== undefined ? { sticks: int(raw, "sticks") } : {}),
     ...(ramHeight !== undefined && ramHeight > 0 ? { heightMm: ramHeight } : {}),
+    ...(capacityGb !== undefined && capacityGb > 0 ? { capacityGb } : {}),
+    ...(speedMhz !== undefined && speedMhz > 0 ? { speedMhz } : {}),
+    ...(typeof rgb === "boolean" ? { rgb } : {}),
   };
 }
 
@@ -256,23 +265,46 @@ function mapStorage(raw: Raw): SpecRecord {
   const iface = str(raw, "interface") ?? "";
   // 数据集 interface 形如 "M.2 2280"；nvme 版本字段非空即 NVMe 盘
   const isM2 = /^m\.2/i.test(iface) || raw.nvme !== null && raw.nvme !== undefined;
-  return { ...perfFields(raw), interface: isM2 ? "m2_nvme" : "sata" };
+  const capacityGb = notNull(int(raw, "capacity_gb"));
+  const pcieGen = notNull(int(raw, "pcie_gen"));
+  return {
+    ...perfFields(raw),
+    interface: isM2 ? "m2_nvme" : "sata",
+    ...(capacityGb !== undefined && capacityGb > 0 ? { capacityGb } : {}),
+    ...(pcieGen !== undefined && pcieGen > 0 ? { pcieGen } : {}),
+  };
 }
 
 function mapPsu(raw: Raw): SpecRecord {
   const twelveVhpwr = notNull(int(raw, "pcie12v2x6")) ?? 0;
   const twelveVhpwrAlt = notNull(int(raw, "pcie12vhpwr")) ?? 0;
+  const rating = str(raw, "rating");
+  const atxRaw = raw.atx;
+  const atxVersion =
+    typeof atxRaw === "number" && Number.isFinite(atxRaw)
+      ? String(atxRaw)
+      : typeof atxRaw === "string" && atxRaw.trim().length > 0
+        ? atxRaw.trim()
+        : undefined;
+  const modular = str(raw, "modular");
   return {
     ...perfFields(raw),
     ...(notNull(int(raw, "watt")) !== undefined ? { ratedWatts: int(raw, "watt") } : {}),
     ...(notNull(int(raw, "pcie8")) !== undefined ? { pcie8pin: int(raw, "pcie8") } : {}),
     ...(twelveVhpwr + twelveVhpwrAlt > 0 ? { twelveVhpwr: twelveVhpwr + twelveVhpwrAlt } : {}),
+    ...(rating ? { rating } : {}),
+    ...(atxVersion ? { atxVersion } : {}),
+    ...(modular ? { modular } : {}),
   };
 }
 
 function mapCooler(raw: Raw): SpecRecord {
   const sockets = strList(raw, "sockets");
   const heightMm = int(raw, "height_mm");
+  const typeRaw = str(raw, "type")?.toLowerCase();
+  const coolerType = typeRaw === "air" || typeRaw === "aio" ? typeRaw : undefined;
+  const radiatorMm = notNull(int(raw, "radiator_mm"));
+  const rgb = raw.rgb;
   return {
     ...perfFields(raw),
     ...(sockets.length > 0 ? { supportedSockets: sockets } : {}),
@@ -281,17 +313,76 @@ function mapCooler(raw: Raw): SpecRecord {
     ...(notNull(int(raw, "memory_clearance_mm")) !== undefined && int(raw, "memory_clearance_mm")! > 0
       ? { memoryClearanceMm: int(raw, "memory_clearance_mm") }
       : {}),
+    ...(coolerType ? { coolerType } : {}),
+    ...(radiatorMm !== undefined && radiatorMm > 0 ? { radiatorMm } : {}),
+    ...(typeof rgb === "boolean" ? { rgb } : {}),
   };
 }
 
 function mapCase(raw: Raw): SpecRecord {
   const supportedFormFactors = normalizeFormFactors(strList(raw, "formfactors")) as FormFactorValue[];
+  const nameCn = str(raw, "name_cn") ?? "";
+  const typeCn = str(raw, "type_cn");
+  const caseStyle = /海景房|全景/.test(`${nameCn} ${typeCn ?? ""}`) ? "海景房" : typeCn;
   return {
     ...perfFields(raw),
     ...(supportedFormFactors.length > 0 ? { supportedFormFactors } : {}),
     ...(notNull(int(raw, "gpu_max_len")) !== undefined ? { maxGpuLengthMm: int(raw, "gpu_max_len") } : {}),
     ...(notNull(int(raw, "cooler_max_height")) !== undefined ? { maxCoolerHeightMm: int(raw, "cooler_max_height") } : {}),
+    ...(caseStyle ? { caseStyle } : {}),
   };
+}
+
+/** 仅当商品名里明确出现颜色词时提取颜色，绝不猜测 */
+function deriveExplicitColor(name: string): string | null {
+  if (/白色|雪白|冰川白|吹雪|冰雕|\bwhite\b|\bsnow\b/i.test(name)) return "白色";
+  if (/黑色|暗黑|\bblack\b/i.test(name)) return "黑色";
+  return null;
+}
+
+/** 仅从已有结构化字段与品名明确词生成简明电商卖点标签，不做任何推断 */
+function deriveTags(raw: Raw, category: BuildItemCategory, spec: SpecRecord, name: string, color: string | null): string[] {
+  const tags = new Set<string>();
+  if (color) tags.add(color);
+  if (category === "ram") {
+    if (typeof spec.capacityGb === "number") tags.add(`${spec.capacityGb}GB`);
+    if (spec.rgb === true) tags.add("RGB");
+  }
+  if (category === "storage") {
+    if (typeof spec.capacityGb === "number") {
+      if (spec.capacityGb >= 1000 && (spec.capacityGb % 1024 === 0 || spec.capacityGb % 1000 === 0)) {
+        const tb = spec.capacityGb % 1024 === 0 ? spec.capacityGb / 1024 : spec.capacityGb / 1000;
+        tags.add(`${tb}TB`);
+      } else {
+        tags.add(`${spec.capacityGb}GB`);
+      }
+    }
+    if (typeof spec.pcieGen === "number") tags.add(`PCIe${spec.pcieGen}.0`);
+  }
+  if (category === "psu") {
+    if (typeof spec.modular === "string") tags.add(spec.modular);
+    if (typeof spec.atxVersion === "string") tags.add(`ATX${spec.atxVersion}`);
+    if (typeof spec.rating === "string") tags.add(spec.rating);
+  }
+  if (category === "cooler") {
+    if (spec.coolerType === "air") tags.add("风冷");
+    if (spec.coolerType === "aio") {
+      tags.add(typeof spec.radiatorMm === "number" ? `${spec.radiatorMm}水冷` : "水冷");
+    }
+    if (spec.rgb === true) tags.add("RGB");
+  }
+  if (category === "case") {
+    if (typeof spec.caseStyle === "string") tags.add(spec.caseStyle);
+    if (raw.rear_connect_mb_support === true) tags.add("背插支持");
+  }
+  if (category === "motherboard") {
+    if (str(raw, "wifi")) tags.add("WiFi");
+    if (/wifi/i.test(name)) tags.add("WiFi");
+  }
+  if (category === "gpu") {
+    if (typeof spec.vramGb === "number") tags.add(`${spec.vramGb}GB显存`);
+  }
+  return [...tags].slice(0, 10);
 }
 
 const SPEC_MAPPERS: Record<HwagentCategory, (raw: Raw) => SpecRecord> = {
@@ -327,7 +418,10 @@ export function mapHwagentRecord(
     throw new Error(`hwagent 条目 ${sourceId} 更正后没有任何规格字段，拒绝入库`);
   }
   const parsed = specSchemaByCategory[category].parse(spec);
-  return { ...base, category, spec: parsed, sourceId };
+  const manufacturer = str(raw, "brand_cn") ?? str(raw, "brand") ?? null;
+  const color = deriveExplicitColor(base.name);
+  const tags = deriveTags(raw, category, parsed, base.name, color);
+  return { ...base, category, manufacturer, color, tags, spec: parsed, sourceId };
 }
 
 /** 一个数据文件的数组字段名（cpu_full.json → "cpus" 等） */

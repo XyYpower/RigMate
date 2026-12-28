@@ -150,6 +150,13 @@ export const canonicalProductRecordSchema = productIdentitySchema.extend({
     .refine(containsChinese, { message: "nameZh 必须包含中文" })
     .nullable()
     .optional(),
+  /** 电商化元数据（v16，可选默认值保证历史调用兼容） */
+  color: z.string().trim().max(40).nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(30).optional().default([]),
+  marketStatus: z.enum(["active", "archived", "draft"]).optional().default("active"),
+  refPriceCents: z.number().int().positive().nullable().optional(),
+  priceChannel: z.string().trim().max(80).nullable().optional(),
+  priceUpdatedAt: z.string().trim().max(40).nullable().optional(),
   /** 产品级发布状态（由必填字段状态聚合，见 domain/catalog/quality.ts） */
   qualityStatus: publishStatusSchema,
   /** 当前生效的来源版本（upstream commit 等） */

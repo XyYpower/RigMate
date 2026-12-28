@@ -5,6 +5,10 @@ import type { CandidateSummary } from "@/domain/catalog/ranking";
 import type { BuildItemCategory } from "@/domain/build/types";
 import type { ConversationContext } from "@/domain/design/conversation-context";
 import { budgetTargetTiers, TIER_SLACK, TIERED_CATEGORIES } from "@/domain/design/budget-tiers";
+import { allocateCategoryBudgets } from "@/domain/design/budget-allocation";
+import { existingPartCategories } from "@/domain/design/revision";
+import { selectPlaybookGuidance } from "@/domain/design/playbook";
+import { renderGenerationSummary, sanitizeGenerationClaim } from "@/domain/catalog/generations";
 import { getAgentPrompt } from "@/application/agent/prompts/registry";
 
 /**
@@ -164,21 +168,43 @@ export function renderCatalogSelectionPrompt(input: {
 }): string {
   // 预算目标档位（budget-tiers）：提示词与守卫（tierCap）用同一张表——模型越线的选择会被忽略
   const targets = budgetTargetTiers(input.intent);
+  const hasPriced = input.candidates.some((candidate) => candidate.priceCents !== null);
+  const categoryBudgets =
+    hasPriced && input.intent.budgetCents !== null
+      ? allocateCategoryBudgets(input.intent, existingPartCategories(input.intent.existingParts))
+      : null;
+  const scenarioGuidance = selectPlaybookGuidance(input.intent);
+  const generationSummary = renderGenerationSummary();
   const budgetPlan = targets
     ? `\n预算目标档位（没有已审核价格的候选不要高出 1 档以上，除非用户点名）：${JSON.stringify(targets)}`
     : "";
-  return `用户意图：${JSON.stringify(input.intent)}${budgetPlan}\n可选候选（均已通过质量门）：${JSON.stringify(
-    input.candidates.map((candidate) => ({
-      catalogId: candidate.canonicalId,
-      category: candidate.category,
-      name: candidate.name,
-      qualityStatus: candidate.qualityStatus,
-      decisionSpecs: candidate.decisionSpecs ?? candidate.spec,
-      missingFields: candidate.missingFields,
-      verifiedPriceCents: candidate.priceCents,
-      retrievalReasons: candidate.retrievalReasons,
-    })),
-  )}\n请只在这些候选中选择。`;
+  const categoryBudgetNote = categoryBudgets
+    ? `\n品类参考预算（categoryBudgets，单位：分，有已审核价格时参考此分配并控制整机合价）：${JSON.stringify(categoryBudgets)}`
+    : "";
+  return (
+    `用户意图：${JSON.stringify(input.intent)}` +
+    `\n场景装机策略（scenarioGuidance）：${JSON.stringify(scenarioGuidance)}` +
+    `\n当前主流平台摘要（generationSummary）：\n${generationSummary}` +
+    budgetPlan +
+    categoryBudgetNote +
+    `\n可选候选（均已通过质量门）：${JSON.stringify(
+      input.candidates.map((candidate) => ({
+        catalogId: candidate.canonicalId,
+        category: candidate.category,
+        name: candidate.name,
+        qualityStatus: candidate.qualityStatus,
+        decisionSpecs: candidate.decisionSpecs ?? candidate.spec,
+        missingFields: candidate.missingFields,
+        verifiedPriceCents: candidate.priceCents,
+        ...(candidate.color ? { color: candidate.color } : {}),
+        ...(candidate.tags && candidate.tags.length > 0 ? { tags: candidate.tags } : {}),
+        ...(candidate.generation
+          ? { generation: { label: candidate.generation.label, status: candidate.generation.status } }
+          : {}),
+        retrievalReasons: candidate.retrievalReasons,
+      })),
+    )}\n请只在这些候选中选择。`
+  );
 }
 
 /**
@@ -234,7 +260,12 @@ export function validateSelectionOutput(
     if (exceedsTierCap(entry, tierCap)) continue;
     if (selectedIds[category]) continue;
     selectedIds[category] = entry.canonicalId;
-    rationaleByCategory[category] = selection.reason;
+    const guarded = sanitizeGenerationClaim({
+      generation: entry.generation ?? null,
+      retrievalReasons: entry.retrievalReasons,
+      reason: selection.reason,
+    });
+    rationaleByCategory[category] = guarded.reason;
   }
   return { ok: true, data: { selectedIds, rationaleByCategory } };
 }

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { specSchemaByCategory } from "@/domain/build/specs";
 import { buildItemCategorySchema, type BuildItemCategory } from "@/domain/build/types";
 import type { CatalogEntry } from "@/domain/catalog/seed";
@@ -17,7 +17,9 @@ import { canonicalProducts, ensureDatabase } from "../client";
  * - 身份五元组与质量状态（v8）：没有证据链的新条目一律 quality_status = "partial"。
  */
 
-export type CatalogSourceTag = "seed" | "manual" | "hwagent" | "buildcores" | "zol" | "manufacturer_cn";
+export type CatalogSourceTag = "curated" | "seed" | "manual" | "hwagent" | "buildcores" | "zol" | "manufacturer_cn";
+
+export type CatalogMarketStatus = "active" | "archived" | "draft";
 
 export type SourcedCatalogEntry = CatalogEntry & {
   source: CatalogSourceTag;
@@ -26,6 +28,12 @@ export type SourcedCatalogEntry = CatalogEntry & {
   model: string | null;
   variant: string | null;
   mpn: string | null;
+  color: string | null;
+  tags: string[];
+  marketStatus: CatalogMarketStatus;
+  refPriceCents: number | null;
+  priceChannel: string | null;
+  priceUpdatedAt: string | null;
   qualityStatus: PublishStatus;
   sourceVersion: string | null;
 };
@@ -43,13 +51,29 @@ export type CatalogUpdateReport = {
 };
 
 const SOURCE_PRIORITY: Record<CatalogSourceTag, number> = {
-  seed: 0,
-  hwagent: 1,
+  curated: 0,
+  seed: 1,
+  hwagent: 2,
   manual: 2,
-  manufacturer_cn: 2,
-  buildcores: 3,
-  zol: 4,
+  manufacturer_cn: 3,
+  buildcores: 4,
+  zol: 5,
 };
+
+function parseStringArray(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseMarketStatus(raw: string | null | undefined): CatalogMarketStatus {
+  if (raw === "archived" || raw === "draft") return raw;
+  return "active";
+}
 
 function parseEntry(row: typeof canonicalProducts.$inferSelect): SourcedCatalogEntry {
   const category = buildItemCategorySchema.parse(row.category);
@@ -69,6 +93,12 @@ function parseEntry(row: typeof canonicalProducts.$inferSelect): SourcedCatalogE
     mpn: row.mpn ?? null,
     // nameZh 缺失时给 null 而不是空串：两者在 localizer 里的语义不同
     nameZh: row.nameZh ?? null,
+    color: row.color ?? null,
+    tags: parseStringArray(row.tags),
+    marketStatus: parseMarketStatus(row.marketStatus),
+    refPriceCents: row.refPriceCents ?? null,
+    priceChannel: row.priceChannel ?? null,
+    priceUpdatedAt: row.priceUpdatedAt ?? null,
     qualityStatus: row.qualityStatus as PublishStatus,
     sourceVersion: row.sourceVersion ?? null,
   };
@@ -76,6 +106,21 @@ function parseEntry(row: typeof canonicalProducts.$inferSelect): SourcedCatalogE
 
 /** 全量读取，进程内缓存（目录在进程内不可变，与 JSON 加载器同一策略） */
 let cache: SourcedCatalogEntry[] | undefined;
+/** 热路径缓存：仅活跃且通过质量门的条目（跳过 2.6 万条 archived/partial 冷数据） */
+let activeCache: SourcedCatalogEntry[] | undefined;
+
+function clearCatalogCaches(): void {
+  cache = undefined;
+  activeCache = undefined;
+}
+
+function sortEntries(entries: SourcedCatalogEntry[]): SourcedCatalogEntry[] {
+  return entries.sort(
+    (a, b) =>
+      SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source] ||
+      (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+  );
+}
 
 export function loadCatalogEntries(): SourcedCatalogEntry[] {
   if (cache) return cache;
@@ -85,14 +130,28 @@ export function loadCatalogEntries(): SourcedCatalogEntry[] {
     .where(isNull(canonicalProducts.mergedInto))
     .orderBy(asc(canonicalProducts.name))
     .all();
-  const entries = rows
-    .map(parseEntry)
-    .sort(
-      (a, b) =>
-        SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source] ||
-        (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
-    );
+  const entries = sortEntries(rows.map(parseEntry));
   cache = entries;
+  return entries;
+}
+
+/** 方案生成热路径专用：SQL 直接只拉取未合并、非归档、verified/supported 的活跃精选 SKU */
+export function loadActiveCatalogEntries(): SourcedCatalogEntry[] {
+  if (activeCache) return activeCache;
+  const rows = ensureDatabase()
+    .select()
+    .from(canonicalProducts)
+    .where(
+      and(
+        isNull(canonicalProducts.mergedInto),
+        ne(canonicalProducts.marketStatus, "archived"),
+        inArray(canonicalProducts.qualityStatus, ["verified", "supported"]),
+      ),
+    )
+    .orderBy(asc(canonicalProducts.name))
+    .all();
+  const entries = sortEntries(rows.map(parseEntry));
+  activeCache = entries;
   return entries;
 }
 
@@ -111,7 +170,25 @@ function validateEntryInput(entry: CatalogEntry): void {
 
 export type CatalogEntryUpsertInput = CatalogEntry & {
   source: CatalogSourceTag;
-} & Partial<Pick<SourcedCatalogEntry, "manufacturer" | "series" | "model" | "variant" | "mpn" | "nameZh" | "qualityStatus" | "sourceVersion">>;
+} & Partial<
+    Pick<
+      SourcedCatalogEntry,
+      | "manufacturer"
+      | "series"
+      | "model"
+      | "variant"
+      | "mpn"
+      | "nameZh"
+      | "color"
+      | "tags"
+      | "marketStatus"
+      | "refPriceCents"
+      | "priceChannel"
+      | "priceUpdatedAt"
+      | "qualityStatus"
+      | "sourceVersion"
+    >
+  >;
 
 /**
  * 批量入库（初始化迁移用）。同 id 已存在则跳过（first-wins），
@@ -144,6 +221,12 @@ export function upsertCatalogEntries(entries: CatalogEntryUpsertInput[]): {
         variant: entry.variant ?? null,
         mpn: entry.mpn ?? null,
         nameZh: entry.nameZh ?? null,
+        color: entry.color ?? null,
+        tags: JSON.stringify(entry.tags ?? []),
+        marketStatus: entry.marketStatus ?? "active",
+        refPriceCents: entry.refPriceCents ?? null,
+        priceChannel: entry.priceChannel ?? null,
+        priceUpdatedAt: entry.priceUpdatedAt ?? null,
         qualityStatus: entry.qualityStatus ?? "partial",
         sourceVersion: entry.sourceVersion ?? null,
         createdAt: timestamp,
@@ -154,7 +237,7 @@ export function upsertCatalogEntries(entries: CatalogEntryUpsertInput[]): {
     if (result.changes > 0) inserted += 1;
     else skipped += 1;
   }
-  if (inserted > 0) cache = undefined;
+  if (inserted > 0) clearCatalogCaches();
   return { inserted, skipped };
 }
 
@@ -190,6 +273,12 @@ export function listCatalogRecords(
       variant: entry.variant,
       mpn: entry.mpn,
       nameZh: entry.nameZh,
+      color: entry.color,
+      tags: entry.tags,
+      marketStatus: entry.marketStatus,
+      refPriceCents: entry.refPriceCents,
+      priceChannel: entry.priceChannel,
+      priceUpdatedAt: entry.priceUpdatedAt,
       qualityStatus: entry.qualityStatus,
       sourceVersion: entry.sourceVersion,
       createdAt: row.createdAt,
@@ -261,12 +350,69 @@ export function mergeCatalogUpdates(updates: CatalogUpdateInput[]): CatalogUpdat
       .run();
     report.updated += 1;
   }
-  if (report.updated > 0) cache = undefined;
+  if (report.updated > 0) clearCatalogCaches();
   return report;
 }
 
 export function resetCatalogDbCacheForTests(): void {
-  cache = undefined;
+  clearCatalogCaches();
+}
+
+export type CatalogEcommerceMetaPatch = Partial<{
+  name: string;
+  nameZh: string | null;
+  aliases: string[];
+  manufacturer: string | null;
+  refUrl: string | null;
+  color: string | null;
+  tags: string[];
+  marketStatus: CatalogMarketStatus;
+  refPriceCents: number | null;
+  priceChannel: string | null;
+  priceUpdatedAt: string | null;
+}>;
+
+/** 更新商品的电商展示/行情元数据（只写传入的字段；不触碰 spec 与证据链） */
+export function updateCatalogEcommerceMeta(id: string, patch: CatalogEcommerceMetaPatch): void {
+  const updates: Partial<typeof canonicalProducts.$inferInsert> = {
+    updatedAt: new Date().toISOString(),
+  };
+  if (patch.name !== undefined) updates.name = patch.name;
+  if (patch.nameZh !== undefined) updates.nameZh = patch.nameZh;
+  if (patch.aliases !== undefined) updates.aliases = JSON.stringify(patch.aliases);
+  if (patch.manufacturer !== undefined) updates.manufacturer = patch.manufacturer;
+  if (patch.refUrl !== undefined) updates.refUrl = patch.refUrl;
+  if (patch.color !== undefined) updates.color = patch.color;
+  if (patch.tags !== undefined) updates.tags = JSON.stringify(patch.tags);
+  if (patch.marketStatus !== undefined) updates.marketStatus = patch.marketStatus;
+  if (patch.refPriceCents !== undefined) updates.refPriceCents = patch.refPriceCents;
+  if (patch.priceChannel !== undefined) updates.priceChannel = patch.priceChannel;
+  if (patch.priceUpdatedAt !== undefined) updates.priceUpdatedAt = patch.priceUpdatedAt;
+
+  const result = ensureDatabase()
+    .update(canonicalProducts)
+    .set(updates)
+    .where(eq(canonicalProducts.id, id))
+    .run();
+  if (result.changes === 0) throw new Error(`电商元数据更新目标不存在：${id}`);
+  clearCatalogCaches();
+}
+
+/** 批量把指定来源且 quality_status = partial 的冷数据标记为 archived，移出热路径 */
+export function archiveCatalogBySource(source: CatalogSourceTag): number {
+  const result = ensureDatabase()
+    .update(canonicalProducts)
+    .set({ marketStatus: "archived", updatedAt: new Date().toISOString() })
+    .where(
+      and(
+        eq(canonicalProducts.source, source),
+        eq(canonicalProducts.qualityStatus, "partial"),
+        ne(canonicalProducts.marketStatus, "archived"),
+      ),
+    )
+    .run();
+  if (result.changes > 0) clearCatalogCaches();
+  return result.changes;
 }
 
 /**
@@ -286,7 +432,7 @@ export function setCatalogNameZh(id: string, nameZh: string | null): void {
     .where(eq(canonicalProducts.id, id))
     .run();
   if (result.changes === 0) throw new Error(`中文名登记目标不存在：${id}`);
-  cache = undefined;
+  clearCatalogCaches();
 }
 
 /** 自动来源重同步时修正产品级质量状态；不改规格值或来源证据。 */
@@ -297,7 +443,7 @@ export function setCatalogQualityStatus(id: string, qualityStatus: PublishStatus
     .where(eq(canonicalProducts.id, id))
     .run();
   if (result.changes === 0) throw new Error(`质量状态写回目标不存在：${id}`);
-  cache = undefined;
+  clearCatalogCaches();
 }
 
 /** 审计合并用的行内快照：当前 spec、质量状态与来源版本（mergedInto 非空 = 已被并入他条） */
@@ -353,7 +499,7 @@ export function writeCatalogMerge(
     })
     .where(eq(canonicalProducts.id, id))
     .run();
-  cache = undefined;
+  clearCatalogCaches();
 }
 
 /** 合并去重：旧 id 保留（merged_into 指向保留条目），从此不进任何候选读取路径 */
@@ -364,7 +510,7 @@ export function setProductMergedInto(duplicateId: string, keepId: string): void 
     .where(eq(canonicalProducts.id, duplicateId))
     .run();
   if (result.changes === 0) throw new Error(`合并目标不存在：${duplicateId}`);
-  cache = undefined;
+  clearCatalogCaches();
 }
 
 /** 质量报表用的轻量行（只取统计所需列，spec 写入时已过 schema，读侧不再重校验） */

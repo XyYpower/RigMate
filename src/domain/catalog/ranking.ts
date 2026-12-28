@@ -12,6 +12,8 @@ import {
 } from "./normalize";
 import { decisionSpecsOf } from "./decision-specs";
 import { budgetTargetTiers, isTieredCategory, TIER_SLACK } from "@/domain/design/budget-tiers";
+import { allocateCategoryBudgets } from "@/domain/design/budget-allocation";
+import { existingPartCategories } from "@/domain/design/revision";
 import { isExcludedByDefault, resolveGeneration, type GenerationMatch } from "./generations";
 
 /**
@@ -35,6 +37,9 @@ export type RankedCandidate = {
   qualityStatus: PublishStatus;
   /** 中文展示名（可选，展示层数据；只参与召回匹配，不参与规格） */
   nameZh?: string | null;
+  /** 电商化属性（v16，可选）：颜色与结构化卖点标签，用于精准筛选匹配 */
+  color?: string | null;
+  tags?: string[];
 };
 
 /** 已审核价格事实（Task C：只有 review_status=verified 的价格进入排序与方案） */
@@ -63,6 +68,9 @@ export type CandidateSummary = {
   decisionSpecs?: Record<string, unknown>;
   /** 世代判定（世代表）：null = 字段缺失或表里没有，排序中性 */
   generation?: GenerationMatch | null;
+  /** 电商化展示/匹配元数据（可选，透传自目录条目） */
+  color?: string | null;
+  tags?: string[];
 };
 
 /** 候选摘要可携带的来源等级：sourceIds 由应用层按证据链回填，领域层保持纯函数 */
@@ -103,6 +111,67 @@ const TIER_OVER_PENALTY = 30;
  * 同分时预算内价格更高者靠前（同等条件下选更高档），价格缺失者排在其后。
  * 排序只决定顺序；能不能进方案仍由质量门与上层选择逻辑决定。
  */
+function matchStructuredPreference(
+  candidate: RankedCandidate,
+  term: string,
+): { bonus: number; reason: string } | null {
+  const normalized = term.trim().toLowerCase();
+  if (!normalized) return null;
+  const tags = (candidate.tags ?? []).map((tag) => tag.toLowerCase());
+  const color = candidate.color?.trim().toLowerCase() ?? "";
+  const spec = candidate.spec;
+
+  if (/^白色?$|^白$|纯白|雪白/.test(normalized)) {
+    if (color.includes("白") || tags.some((tag) => tag.includes("白"))) {
+      return { bonus: 15, reason: "命中颜色偏好：白色" };
+    }
+  }
+  if (/^黑色?$|^黑$|纯黑/.test(normalized)) {
+    if (color.includes("黑") || tags.some((tag) => tag.includes("黑"))) {
+      return { bonus: 15, reason: "命中颜色偏好：黑色" };
+    }
+  }
+  if (/海景房|全景/.test(normalized) && candidate.category === "case") {
+    const style = typeof spec.caseStyle === "string" ? spec.caseStyle : "";
+    if (/海景房|全景/.test(style) || tags.some((tag) => /海景房|全景/.test(tag))) {
+      return { bonus: 12, reason: "命中机箱形态：海景房" };
+    }
+  }
+  if (/360\s*水冷|360冷排/.test(normalized) && candidate.category === "cooler") {
+    if (spec.coolerType === "aio" && spec.radiatorMm === 360) {
+      return { bonus: 12, reason: "命中散热规格：360 水冷" };
+    }
+  } else if (/240\s*水冷|240冷排/.test(normalized) && candidate.category === "cooler") {
+    if (spec.coolerType === "aio" && spec.radiatorMm === 240) {
+      return { bonus: 12, reason: "命中散热规格：240 水冷" };
+    }
+  } else if (/水冷/.test(normalized) && candidate.category === "cooler") {
+    if (spec.coolerType === "aio") {
+      return { bonus: 10, reason: "命中散热形态：水冷" };
+    }
+  } else if (/风冷/.test(normalized) && candidate.category === "cooler") {
+    if (spec.coolerType === "air") {
+      return { bonus: 10, reason: "命中散热形态：风冷" };
+    }
+  }
+  if (/64\s*g(?:b)?/i.test(normalized) && candidate.category === "ram") {
+    if (typeof spec.capacityGb === "number" && spec.capacityGb >= 64) {
+      return { bonus: 10, reason: "命中内存容量：64GB 及以上" };
+    }
+  }
+  if (/2\s*t(?:b)?/i.test(normalized) && candidate.category === "storage") {
+    if (typeof spec.capacityGb === "number" && spec.capacityGb >= 2000) {
+      return { bonus: 10, reason: "命中存储容量：2TB 及以上" };
+    }
+  }
+  if (/全模组/.test(normalized) && candidate.category === "psu") {
+    if (typeof spec.modular === "string" && spec.modular.includes("全模组")) {
+      return { bonus: 8, reason: "命中电源规格：全模组" };
+    }
+  }
+  return null;
+}
+
 export function rankCandidates(
   candidates: RankedCandidate[],
   intent: StructuredIntent,
@@ -112,6 +181,8 @@ export function rankCandidates(
   const appearanceTerms = intent.appearance.map((term) => term.trim().toLowerCase()).filter(Boolean);
   const constraintTerms = intent.constraints.map((term) => term.trim().toLowerCase()).filter(Boolean);
   const budgetTargets = budgetTargetTiers(intent);
+  const excludedCategories = existingPartCategories(intent.existingParts);
+  const categoryBudgets = allocateCategoryBudgets(intent, excludedCategories);
   // perf_score 归一化基准：类目内最大值（数据集口径：定序用，非跑分原值）
   const maxPerf = Math.max(
     0,
@@ -143,12 +214,30 @@ export function rankCandidates(
       );
 
       if (price !== null && intent.budgetCents !== null) {
-        if (price.priceCents <= intent.budgetCents) {
-          score += 20;
-          reasons.push(`已审核价格 ¥${(price.priceCents / 100).toLocaleString("zh-CN")} 在预算内`);
-        } else {
+        if (price.priceCents > intent.budgetCents) {
           score -= 30;
-          reasons.push(`已审核价格 ¥${(price.priceCents / 100).toLocaleString("zh-CN")} 超出预算`);
+          reasons.push(`已审核价格 ¥${(price.priceCents / 100).toLocaleString("zh-CN")} 超出整机预算`);
+        } else {
+          const catTarget = categoryBudgets?.[candidate.category];
+          if (catTarget && catTarget > 0) {
+            const softCap = catTarget * 1.15;
+            if (price.priceCents <= softCap) {
+              const ratio = Math.min(1, price.priceCents / catTarget);
+              score += Math.round(10 + ratio * 10);
+              reasons.push(
+                `已审核价格 ¥${(price.priceCents / 100).toLocaleString("zh-CN")} 贴合品类目标 ¥${Math.round(catTarget / 100).toLocaleString("zh-CN")}`,
+              );
+            } else {
+              const overRatio = (price.priceCents - softCap) / catTarget;
+              score -= Math.min(15, Math.round(overRatio * 15) + 3);
+              reasons.push(
+                `已审核价格 ¥${(price.priceCents / 100).toLocaleString("zh-CN")} 高于品类目标 ¥${Math.round(catTarget / 100).toLocaleString("zh-CN")}`,
+              );
+            }
+          } else {
+            score += 20;
+            reasons.push(`已审核价格 ¥${(price.priceCents / 100).toLocaleString("zh-CN")} 在预算内`);
+          }
         }
       } else if (price !== null) {
         reasons.push(`已有已审核价格 ¥${(price.priceCents / 100).toLocaleString("zh-CN")}（未设预算，不参与预算排序）`);
@@ -176,16 +265,40 @@ export function rankCandidates(
         reasons.push("价格证据在 90 天内");
       }
 
-      const haystack = [candidate.name, ...candidate.aliases].join(" ").toLowerCase();
-      const appearanceHit = appearanceTerms.find((term) => haystack.includes(term));
-      if (appearanceHit) {
-        score += 10;
-        reasons.push(`命中外观偏好：${appearanceHit}`);
+      const haystack = [candidate.name, ...(candidate.nameZh ? [candidate.nameZh] : []), ...candidate.aliases, ...(candidate.tags ?? [])]
+        .join(" ")
+        .toLowerCase();
+      let appearanceBonus = 0;
+      let appearanceReason: string | null = null;
+      for (const term of appearanceTerms) {
+        const structured = matchStructuredPreference(candidate, term);
+        if (structured && structured.bonus > appearanceBonus) {
+          appearanceBonus = structured.bonus;
+          appearanceReason = structured.reason;
+        } else if (haystack.includes(term) && 10 > appearanceBonus) {
+          appearanceBonus = 10;
+          appearanceReason = `命中外观偏好：${term}`;
+        }
       }
-      const constraintHit = constraintTerms.find((term) => haystack.includes(term));
-      if (constraintHit) {
-        score += 5;
-        reasons.push(`命中约束：${constraintHit}`);
+      if (appearanceReason) {
+        score += appearanceBonus;
+        reasons.push(appearanceReason);
+      }
+      let constraintBonus = 0;
+      let constraintReason: string | null = null;
+      for (const term of constraintTerms) {
+        const structured = matchStructuredPreference(candidate, term);
+        if (structured && structured.bonus > constraintBonus) {
+          constraintBonus = structured.bonus;
+          constraintReason = structured.reason;
+        } else if (haystack.includes(term) && 5 > constraintBonus) {
+          constraintBonus = 5;
+          constraintReason = `命中约束：${term}`;
+        }
+      }
+      if (constraintReason) {
+        score += constraintBonus;
+        reasons.push(constraintReason);
       }
 
       const perfBonus = perfBonusOf(candidate);
@@ -214,6 +327,8 @@ export function rankCandidates(
         priceCents: price?.priceCents ?? null,
         retrievalReasons: reasons,
         generation,
+        ...(candidate.color !== undefined ? { color: candidate.color } : {}),
+        ...(candidate.tags ? { tags: candidate.tags } : {}),
         __score: score,
       };
     })

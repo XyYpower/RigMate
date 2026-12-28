@@ -180,6 +180,13 @@ export const canonicalProducts = sqliteTable("canonical_products", {
   mpn: text("mpn"),
   /** 中文展示名（v13）：厂商中国官网原文自带的中文名。null = 未登记，按 localization.ts 推导 */
   nameZh: text("name_zh"),
+  /** 电商化扩展（v16）：颜色、卖点标签、在售状态与参考行情元数据 */
+  color: text("color"),
+  tags: text("tags").notNull().default("[]"),
+  marketStatus: text("market_status").notNull().default("active"),
+  refPriceCents: integer("ref_price_cents"),
+  priceChannel: text("price_channel"),
+  priceUpdatedAt: text("price_updated_at"),
   qualityStatus: text("quality_status").notNull().default("partial"),
   sourceVersion: text("source_version"),
   /** 合并去重（v9）：本条已并入的目标产品 id；非空 = 不再作为候选出现在任何读取路径 */

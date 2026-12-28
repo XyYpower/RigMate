@@ -24,11 +24,11 @@ export const DECISION_SPEC_FIELDS: Record<BuildItemCategory, readonly string[]> 
     "tier",
   ],
   gpu: ["gpuChip", "tdpWatts", "pcie8pin", "twelveVhpwr", "lengthMm", "vramGb", "tier"],
-  ram: ["ddrType", "sticks", "heightMm", "tier"],
-  storage: ["interface", "tier"],
-  psu: ["ratedWatts", "pcie8pin", "twelveVhpwr", "tier"],
-  cooler: ["socket", "supportedSockets", "heightMm", "memoryClearanceMm", "tier"],
-  case: ["supportedFormFactors", "maxGpuLengthMm", "maxCoolerHeightMm", "tier"],
+  ram: ["ddrType", "sticks", "heightMm", "capacityGb", "speedMhz", "rgb", "tier"],
+  storage: ["interface", "capacityGb", "pcieGen", "tier"],
+  psu: ["ratedWatts", "pcie8pin", "twelveVhpwr", "rating", "atxVersion", "modular", "tier"],
+  cooler: ["socket", "supportedSockets", "heightMm", "memoryClearanceMm", "coolerType", "radiatorMm", "rgb", "tier"],
+  case: ["supportedFormFactors", "maxGpuLengthMm", "maxCoolerHeightMm", "caseStyle", "tier"],
 };
 
 /** 白名单投影：只保留非空（undefined/null 不透出，缺失交给 missingFields 语义） */

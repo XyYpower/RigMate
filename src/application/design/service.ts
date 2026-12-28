@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { designRequestInputSchema, designRevisionInputSchema, type AgentEvent, type AgentRun, type DesignProposal, type DesignRequest, type DesignResult, type ExperienceAdviceItem, type StructuredIntent } from "@/contracts/design";
-import { loadSourcedCatalog } from "@/infra/catalog-import/load";
+import { loadActiveSourcedCatalog } from "@/infra/catalog-import/load";
 import { resolveLlmConfigFromEnv, type LlmConfig } from "@/infra/llm/client";
 import { generateExperienceAdvice } from "./advice-llm";
 import { generateReferencePrices } from "./reference-price-llm";
@@ -201,13 +201,13 @@ function retrieveCandidateContext(
   queries: string[] = [],
 ): {
   catalogSize: number;
-  entries: ReturnType<typeof loadSourcedCatalog>["entries"];
+  entries: ReturnType<typeof loadActiveSourcedCatalog>["entries"];
   priceByCanonicalId: Map<string, VerifiedPriceFact>;
   pool: CandidateSummary[];
   missingCategories: BuildItemCategory[];
   qualityByCanonicalId: Map<string, CandidateQualityContext>;
 } {
-  const { entries, dbBacked } = loadSourcedCatalog();
+  const { entries, dbBacked, totalCount } = loadActiveSourcedCatalog();
   const priceByCanonicalId = loadPriceContext({ region: intent.region });
   const pool: CandidateSummary[] = [];
   const missingCategories: BuildItemCategory[] = [];
@@ -227,7 +227,7 @@ function retrieveCandidateContext(
       }
     }
   }
-  return { catalogSize: entries.length, entries, priceByCanonicalId, pool, missingCategories, qualityByCanonicalId };
+  return { catalogSize: totalCount, entries, priceByCanonicalId, pool, missingCategories, qualityByCanonicalId };
 }
 
 /**

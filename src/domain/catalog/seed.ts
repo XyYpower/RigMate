@@ -25,6 +25,13 @@ export type CatalogEntry = {
    * 推导不出来就显示英文原名。
    */
   nameZh?: string | null;
+  /** 电商化元数据（可选，v16） */
+  color?: string | null;
+  tags?: string[];
+  marketStatus?: "active" | "archived" | "draft";
+  refPriceCents?: number | null;
+  priceChannel?: string | null;
+  priceUpdatedAt?: string | null;
 };
 
 type RawEntry = Omit<CatalogEntry, "spec"> & { spec: Record<string, unknown> };

@@ -53,9 +53,9 @@
       "goal": "9000 预算，配一台『闪电侠电竞神器 MAX』主机",
       "expectTopPick": {
         "category": "gpu",
-        "canonicalId": "gpu-rtx4070s"
+        "canonicalId": "gpu-rtx4060"
       },
-      "$comment": "商家自拟名不会被目录收录：意图照常解析，检索只回质量达标候选，方案不包含自拟型号"
+      "$comment": "商家自拟名不会被目录收录：意图照常解析，检索只回质量达标候选，方案不包含自拟型号；9000 整机预算下按品类占比选 4060（¥2,399）而非超占比的 4070 SUPER（¥4,999）"
     },
     {
       "id": "model-illegal-id",
