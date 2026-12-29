@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { budgetTargetTiers, TIERED_CATEGORIES } from "@/domain/design/budget-tiers";
+import {
+  budgetTargetTiers,
+  budgetTierCapForCategory,
+  gpuTierHardCap,
+  isOverBudget,
+  TIERED_CATEGORIES,
+} from "@/domain/design/budget-tiers";
 
 const NO_USE = [] as string[];
 
@@ -31,6 +37,24 @@ describe("预算档位表（无已审核价格时预算的落点）", () => {
     expect(
       budgetTargetTiers({ budgetCents: 1_500_000, useCases: ["3A 游戏", "剪视频"] }),
     ).toMatchObject({ gpu: 9, cpu: 7, ram: 7, storage: 7 });
+  });
+
+  it("显卡预算硬封顶：3.5 万以内最高 RTX 5080（tier 9），绝不放进 RTX 5090（tier 10）", () => {
+    expect(gpuTierHardCap(1_000_000)).toBe(8);
+    expect(gpuTierHardCap(2_000_000)).toBe(9);
+    expect(gpuTierHardCap(2_500_000)).toBe(9);
+    expect(gpuTierHardCap(3_499_900)).toBe(9);
+    expect(gpuTierHardCap(3_500_000)).toBe(10);
+
+    const streamGame20k = { budgetCents: 2_000_000, useCases: ["直播", "游戏"] };
+    expect(budgetTargetTiers(streamGame20k)?.gpu).toBe(9);
+    expect(budgetTierCapForCategory("gpu", streamGame20k)).toBe(9);
+    expect(
+      isOverBudget({ category: "gpu", priceCents: null, spec: { tier: 10 } }, streamGame20k),
+    ).toBe(true);
+    expect(
+      isOverBudget({ category: "gpu", priceCents: null, spec: { tier: 9 } }, streamGame20k),
+    ).toBe(false);
   });
 
   it("任意预算与用途组合：档位夹在 1–10，处理器与显卡档位差不超过 3", () => {

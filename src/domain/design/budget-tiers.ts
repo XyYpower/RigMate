@@ -56,6 +56,20 @@ function clampTier(tier: number): number {
   return Math.min(MAX_TIER, Math.max(MIN_TIER, tier));
 }
 
+/**
+ * 整机预算对显卡档位的硬封顶（单一事实源，防止用途叠加或 TIER_SLACK 浮动把旗舰卡塞进中端/2 万主机）。
+ * 3.5 万以内最高 RTX 5080（tier 9），绝不把市场价 ¥30,000+ 的 RTX 5090 / 4090（tier 10）推进 2 万预算方案。
+ */
+export function gpuTierHardCap(budgetCents: number | null): number | null {
+  if (budgetCents === null || budgetCents <= 0) return null;
+  const yuan = budgetCents / 100;
+  if (yuan < 6000) return 5;
+  if (yuan < 9000) return 6;
+  if (yuan < 15000) return 8;
+  if (yuan < 35000) return 9;
+  return 10;
+}
+
 /** 预算 + 用途 → 各类目标档位；没有预算返回 null（预算缺失由意图阶段先追问） */
 export function budgetTargetTiers(intent: Pick<StructuredIntent, "budgetCents" | "useCases">): BudgetTargets | null {
   if (intent.budgetCents === null || intent.budgetCents <= 0) return null;
@@ -72,14 +86,31 @@ export function budgetTargetTiers(intent: Pick<StructuredIntent, "budgetCents" |
       if (shift !== 0) tiers[category] = clampTier(tiers[category]! + shift);
     }
   }
+  const hardCap = gpuTierHardCap(intent.budgetCents);
+  if (hardCap !== null) tiers.gpu = Math.min(tiers.gpu, hardCap);
   if (tiers.gpu - tiers.cpu > MAX_CPU_GPU_TIER_GAP) tiers.cpu = clampTier(tiers.gpu - MAX_CPU_GPU_TIER_GAP);
   if (tiers.cpu - tiers.gpu > MAX_CPU_GPU_TIER_GAP) tiers.gpu = clampTier(tiers.cpu - MAX_CPU_GPU_TIER_GAP);
   return tiers;
 }
 
+/** 某品类的允许档位上限（显卡同时受 gpuTierHardCap 硬封顶约束，杜绝 target=9 + TIER_SLACK=1 放进 5090） */
+export function budgetTierCapForCategory(
+  category: TieredCategory,
+  intent: Pick<StructuredIntent, "budgetCents" | "useCases">,
+): number | null {
+  const targets = budgetTargetTiers(intent);
+  if (!targets) return null;
+  const baseCap = Math.min(MAX_TIER, targets[category] + TIER_SLACK);
+  if (category === "gpu") {
+    const hardCap = gpuTierHardCap(intent.budgetCents);
+    if (hardCap !== null) return Math.min(baseCap, hardCap);
+  }
+  return baseCap;
+}
+
 /**
  * 候选是否超出预算口径（与 ranking 的预算项同口径，供约束感知选件排序用）：
- * 有已审核价格时比整机预算；没有价格时比目标档位 + 浮动；两者都没有就无法判断，按不超处理。
+ * 有已审核价格时比整机预算；没有价格时比目标档位上限（含显卡硬封顶）；两者都没有就无法判断，按不超处理。
  * 电源/散热器没有数字档位，只按价格判断。
  */
 export function isOverBudget(
@@ -89,8 +120,8 @@ export function isOverBudget(
   if (intent.budgetCents === null || intent.budgetCents <= 0) return false;
   if (candidate.priceCents !== null) return candidate.priceCents > intent.budgetCents;
   if (!isTieredCategory(candidate.category)) return false;
-  const targets = budgetTargetTiers(intent);
+  const cap = budgetTierCapForCategory(candidate.category, intent);
   const tier = candidate.spec["tier"] ?? candidate.effectiveTier;
-  if (!targets || typeof tier !== "number" || !Number.isFinite(tier)) return false;
-  return tier > targets[candidate.category] + TIER_SLACK;
+  if (cap === null || typeof tier !== "number" || !Number.isFinite(tier)) return false;
+  return tier > cap;
 }

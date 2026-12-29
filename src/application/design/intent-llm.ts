@@ -4,7 +4,7 @@ import { completeJson, type LlmConfig, type LlmJsonResult } from "@/infra/llm/cl
 import type { CandidateSummary } from "@/domain/catalog/ranking";
 import type { BuildItemCategory } from "@/domain/build/types";
 import type { ConversationContext } from "@/domain/design/conversation-context";
-import { budgetTargetTiers, TIER_SLACK, TIERED_CATEGORIES } from "@/domain/design/budget-tiers";
+import { budgetTargetTiers, budgetTierCapForCategory, TIER_SLACK, TIERED_CATEGORIES } from "@/domain/design/budget-tiers";
 import { allocateCategoryBudgets } from "@/domain/design/budget-allocation";
 import { existingPartCategories } from "@/domain/design/revision";
 import { selectPlaybookGuidance } from "@/domain/design/playbook";
@@ -253,10 +253,11 @@ export function renderCatalogSelectionPrompt(input: {
 export function budgetTierCap(
   intent: Pick<StructuredIntent, "budgetCents" | "useCases">,
 ): Partial<Record<BuildItemCategory, number>> {
-  const targets = budgetTargetTiers(intent);
-  if (!targets) return {};
   const cap: Partial<Record<BuildItemCategory, number>> = {};
-  for (const category of TIERED_CATEGORIES) cap[category] = targets[category] + TIER_SLACK;
+  for (const category of TIERED_CATEGORIES) {
+    const value = budgetTierCapForCategory(category, intent);
+    if (value !== null) cap[category] = value;
+  }
   return cap;
 }
 

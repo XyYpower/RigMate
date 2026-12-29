@@ -11,7 +11,13 @@ import {
   type NormalizedText,
 } from "./normalize";
 import { decisionSpecsOf } from "./decision-specs";
-import { budgetTargetTiers, isTieredCategory, TIER_SLACK } from "@/domain/design/budget-tiers";
+import {
+  budgetTargetTiers,
+  budgetTierCapForCategory,
+  gpuTierHardCap,
+  isTieredCategory,
+  TIER_SLACK,
+} from "@/domain/design/budget-tiers";
 import { allocateCategoryBudgets } from "@/domain/design/budget-allocation";
 import { existingPartCategories } from "@/domain/design/revision";
 import { isExcludedByDefault, resolveGeneration, type GenerationMatch } from "./generations";
@@ -321,10 +327,13 @@ export function rankCandidates(
         const tier = effectiveTierOf(candidate);
         const target = budgetTargets && isTieredCategory(candidate.category) ? budgetTargets[candidate.category] : undefined;
         if (typeof tier === "number" && Number.isFinite(tier) && target !== undefined) {
+          const cap =
+            (isTieredCategory(candidate.category) ? budgetTierCapForCategory(candidate.category, intent) : null) ??
+            target + TIER_SLACK;
           const delta = tier - target;
-          if (delta > TIER_SLACK) {
-            score -= TIER_OVER_PENALTY * (delta - TIER_SLACK);
-            reasons.push(`档位 ${tier} 高出预算目标档位 ${target}（暂无已审核价格，按档位控制预算）`);
+          if (tier > cap) {
+            score -= TIER_OVER_PENALTY * (tier - cap);
+            reasons.push(`档位 ${tier} 高出预算目标档位 ${target}（上限 ${cap}，暂无已审核价格，按档位控制预算）`);
           } else {
             score += TIER_MATCH_BONUS - TIER_DISTANCE_COST * Math.abs(delta);
             reasons.push(`档位 ${tier}，预算目标档位 ${target}（暂无已审核价格，按档位匹配预算）`);
@@ -417,6 +426,15 @@ export function rankCandidates(
         if (brandRank.tier === "overseas") reasons.push("海外/国内小众品牌（默认靠后）");
       }
 
+      // 中国大陆优先推荐 5090 D / 4090 D 国行版，非国行旗舰默认轻微靠后（不拦截用户主动点名）
+      if (intent.region === "中国大陆" && candidate.category === "gpu") {
+        const gpuLabel = `${String(candidate.spec["gpuChip"] ?? "")} ${candidate.name} ${candidate.nameZh ?? ""}`;
+        if (/\brtx\s*(5090|4090)\b/i.test(gpuLabel) && !/\b(5090|4090)\s*d\b/i.test(gpuLabel)) {
+          score -= 6;
+          reasons.push("非国行 D 版，中国大陆优先推荐国行版");
+        }
+      }
+
       // 本地大模型场景：显存容量 + NVIDIA CUDA + 64GB 大内存硬权重
       if (isLocalAi && candidate.category === "gpu") {
         const vramGb = typeof candidate.spec["vramGb"] === "number" && Number.isFinite(candidate.spec["vramGb"])
@@ -498,6 +516,18 @@ export function rankCandidates(
           if (watts !== null && watts >= 750 && watts <= 1000) score += 8;
           else if (watts !== null && watts >= 1200) score -= 16;
           if (isTitanium) score -= 12;
+        } else if (yuan < 28000) {
+          if (watts !== null && watts >= 850 && watts <= 1000) {
+            score += 8;
+            reasons.push("850W–1000W 瓦数贴合 2 万级预算");
+          } else if (watts !== null && watts >= 1200) {
+            score -= 14;
+            reasons.push("1200W+ 旗舰电源超出 2 万级预算定位");
+          }
+          if (isTitanium) {
+            score -= 12;
+            reasons.push("钛金旗舰电源溢价高，2 万预算优先金牌/白金");
+          }
         } else if (watts !== null && watts >= 850 && watts <= 1300) {
           score += 6;
         }
@@ -772,7 +802,8 @@ export function buildCategoryCandidates(input: {
   const rankedEligible = rankedAll.filter((candidate) => !isExcludedByDefault(candidate.generation));
   const afterGen = rankedEligible.length > 0 ? rankedEligible : rankedAll;
   // 显卡默认池策略：大陆普通用户优先推荐有具体品牌的非公零售卡，剔除 FE 公版与无品牌参考卡；
-  // 全池只有参考卡时（如测试 fixture）自动放开，用户主动点名不受限
+  // 同时按预算硬封顶（如 <3.5 万剔除 tier 10 的 RTX 5090 / 4090），确保不进入主池或 diversity 桶；
+  // 全池没有合规卡时自动放开，用户主动点名（exact/alias）不受限。
   let rest = afterGen;
   if (input.category === "gpu") {
     const usableById = new Map(usable.map((entry) => [entry.id, entry] as const));
@@ -781,6 +812,15 @@ export function buildCategoryCandidates(input: {
       return entry ? !isReferenceOrFeGpu(entry) : true;
     });
     if (brandedAib.length > 0) rest = brandedAib;
+    const hardCap = gpuTierHardCap(input.intent.budgetCents);
+    if (hardCap !== null) {
+      const withinCap = rest.filter((candidate) => {
+        if (candidate.priceCents !== null) return candidate.priceCents <= (input.intent.budgetCents ?? Infinity);
+        const tier = candidate.spec["tier"] ?? candidate.effectiveTier;
+        return typeof tier !== "number" || !Number.isFinite(tier) || tier <= hardCap;
+      });
+      if (withinCap.length > 0) rest = withinCap;
+    }
   }
   stats.excludedByGeneration = rankedAll.length - afterGen.length;
   const k = namedIds.size > 0 ? RECALL_EXACT_K : RECALL_DEFAULT_K;

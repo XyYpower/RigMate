@@ -154,4 +154,47 @@ describe("中国大陆主流品牌优先排序", () => {
     expect(namedFe.candidates[0]!.canonicalId).toBe("hw-gpu-nv-5080-fe");
     expect(namedFe.candidates[0]!.bucket).toBe("exact");
   });
+
+  it("2 万直播+游戏默认候选池剔除 RTX 5090（tier 10），但用户主动点名仍可命中", () => {
+    const intent20k = { ...INTENT, budgetCents: 2_000_000, useCases: ["直播", "游戏"] };
+    const pool: RankedCandidate[] = [
+      {
+        id: "ref-5090",
+        category: "gpu",
+        name: "RTX 5090 FE",
+        aliases: [],
+        spec: { gpuChip: "RTX 5090", tier: 10, perfScore: 220 },
+        qualityStatus: "supported",
+      },
+      {
+        id: "bc-msi-5090",
+        category: "gpu",
+        name: "MSI GeForce RTX 5090 32G VENTUS 3X",
+        aliases: ["RTX 5090"],
+        manufacturer: "MSI",
+        spec: { gpuChip: "RTX 5090", tier: 10, vramGb: 32 },
+        qualityStatus: "supported",
+      },
+      {
+        id: "bc-msi-5080",
+        category: "gpu",
+        name: "MSI GeForce RTX 5080 16G GAMING TRIO",
+        aliases: [],
+        manufacturer: "MSI",
+        spec: { gpuChip: "RTX 5080", tier: 9, vramGb: 16 },
+        qualityStatus: "supported",
+      },
+    ];
+    const defaultPool = buildCategoryCandidates({ entries: pool, category: "gpu", intent: intent20k });
+    expect(defaultPool.candidates.map((c) => c.canonicalId)).toEqual(["bc-msi-5080"]);
+
+    const named5090 = buildCategoryCandidates({
+      entries: pool,
+      category: "gpu",
+      intent: intent20k,
+      queries: ["我要上 RTX 5090"],
+    });
+    expect(named5090.candidates[0]!.canonicalId).toBe("bc-msi-5090");
+    expect(named5090.candidates[0]!.bucket).toBe("exact");
+  });
 });
