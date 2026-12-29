@@ -227,21 +227,28 @@ export function renderCatalogSelectionPrompt(input: {
     budgetPlan +
     categoryBudgetNote +
     `\n可选候选（均已通过质量门）：${JSON.stringify(
-      input.candidates.map((candidate) => ({
-        catalogId: mapId(candidate.canonicalId),
-        category: candidate.category,
-        name: candidate.name,
-        qualityStatus: candidate.qualityStatus,
-        decisionSpecs: candidate.decisionSpecs ?? candidate.spec,
-        missingFields: candidate.missingFields,
-        verifiedPriceCents: candidate.priceCents,
-        ...(candidate.color ? { color: candidate.color } : {}),
-        ...(candidate.tags && candidate.tags.length > 0 ? { tags: candidate.tags } : {}),
-        ...(candidate.generation
-          ? { generation: { label: candidate.generation.label, status: candidate.generation.status } }
-          : {}),
-        retrievalReasons: candidate.retrievalReasons,
-      })),
+      input.candidates.map((candidate) => {
+        const rawSpecs = candidate.decisionSpecs ?? candidate.spec;
+        const decisionSpecs =
+          typeof rawSpecs["tier"] !== "number" && typeof candidate.effectiveTier === "number"
+            ? { ...rawSpecs, tier: candidate.effectiveTier }
+            : rawSpecs;
+        return {
+          catalogId: mapId(candidate.canonicalId),
+          category: candidate.category,
+          name: candidate.name,
+          qualityStatus: candidate.qualityStatus,
+          decisionSpecs,
+          missingFields: candidate.missingFields,
+          verifiedPriceCents: candidate.priceCents,
+          ...(candidate.color ? { color: candidate.color } : {}),
+          ...(candidate.tags && candidate.tags.length > 0 ? { tags: candidate.tags } : {}),
+          ...(candidate.generation
+            ? { generation: { label: candidate.generation.label, status: candidate.generation.status } }
+            : {}),
+          retrievalReasons: candidate.retrievalReasons,
+        };
+      }),
     )}\n请只在这些候选中选择。`
   );
 }

@@ -3,7 +3,7 @@ import { AGENT_PROMPTS, getAgentPrompt } from "@/application/agent/prompts/regis
 import { ADVICE_SYSTEM_PROMPT } from "@/application/agent/prompts/advice-v1";
 import { INTENT_SYSTEM_PROMPT } from "@/application/agent/prompts/intent-v2";
 import { REVISION_SYSTEM_PROMPT } from "@/application/agent/prompts/revision-v1";
-import { SELECTION_SYSTEM_PROMPT } from "@/application/agent/prompts/selection-v3";
+import { SELECTION_SYSTEM_PROMPT } from "@/application/agent/prompts/selection-v4";
 import { SWAP_SYSTEM_PROMPT } from "@/application/agent/prompts/swap-v1";
 import {
   INTENT_SYSTEM_PROMPT as INTENT_EXPORT,

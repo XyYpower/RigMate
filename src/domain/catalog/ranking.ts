@@ -8,6 +8,7 @@ import {
   modelPhrases,
   normalizeModelText,
   normalizeModelTextWithSeparators,
+  splitPositiveAndNegatedClauses,
   type NormalizedText,
 } from "./normalize";
 import { decisionSpecsOf } from "./decision-specs";
@@ -677,7 +678,8 @@ export function unmatchedModelPhrases(input: {
   entries: readonly Pick<RankedCandidate, "id" | "name" | "nameZh" | "aliases">[];
   queries: readonly string[];
 }): string[] {
-  const rawPhrases = [...new Set((input.queries ?? []).flatMap(modelLikePhrases))];
+  const positiveQueries = (input.queries ?? []).flatMap((query) => splitPositiveAndNegatedClauses(query).positive);
+  const rawPhrases = [...new Set(positiveQueries.flatMap(modelLikePhrases))];
   if (rawPhrases.length === 0) return [];
   const namedIds = new Set(
     input.pool
@@ -692,7 +694,7 @@ export function unmatchedModelPhrases(input: {
   return rawPhrases
     .map(normalizeModelTextWithSeparators)
     .filter((phrase) => !isNamed(phrase))
-    .map((phrase) => phraseAsTyped(phrase.value, input.queries));
+    .map((phrase) => phraseAsTyped(phrase.value, positiveQueries));
 }
 
 /** 默认每类候选数（blueprint §5.4）；用户点名型号时扩到 RECALL_EXACT_K */
@@ -736,11 +738,20 @@ export function buildCategoryCandidates(input: {
     excludedByGeneration: 0,
   };
 
+  // 拆分为正向点名与否定/排除子句：防止「别用 5090 / 你疯了给我上 5090」被误判为点名锁定
+  const positiveQueries: string[] = [];
+  const negatedQueries: string[] = [];
+  for (const query of input.queries ?? []) {
+    const split = splitPositiveAndNegatedClauses(query);
+    positiveQueries.push(...split.positive);
+    negatedQueries.push(...split.negated);
+  }
+
   // 规范化时保留「原文这里有没有分隔符」：纯数字别名粘在别的数字上不算点名（980 ∉ 9800X3D）
-  const phraseTexts = (input.queries ?? []).flatMap((query) => modelPhrases(query)).map(normalizeModelTextWithSeparators);
+  const phraseTexts = positiveQueries.flatMap((query) => modelPhrases(query)).map(normalizeModelTextWithSeparators);
   const phraseNorms = phraseTexts.map((text) => text.value);
   // 中文俗称没有字母+数字，不形成型号短语：中文名/中文别名匹配在整句规范化文本上进行
-  const queryTexts = (input.queries ?? []).map(normalizeModelTextWithSeparators);
+  const queryTexts = positiveQueries.map(normalizeModelTextWithSeparators);
   const queryNorms = queryTexts.map((text) => text.value);
   const exactIds = new Set<string>();
   const namedIds = new Set<string>();
@@ -778,6 +789,63 @@ export function buildCategoryCandidates(input: {
     }
   }
 
+  // 计算被用户否定/排除的型号或显卡芯片（若同时在正向点名中，则以正向点名为准）
+  const excludedIds = new Set<string>();
+  if (negatedQueries.length > 0) {
+    const negPhraseTexts = negatedQueries.flatMap((query) => modelPhrases(query)).map(normalizeModelTextWithSeparators);
+    const negPhraseNorms = negPhraseTexts.map((text) => text.value);
+    const negQueryTexts = negatedQueries.map(normalizeModelTextWithSeparators);
+    const negQueryNorms = negQueryTexts.map((text) => text.value);
+    const excludedGpuChips = new Set<string>();
+    const gpuNegTokenSet = new Set<string>();
+    if (input.category === "gpu") {
+      for (const q of negatedQueries) {
+        for (const m of q.toLowerCase().matchAll(/\b((?:rtx|rx)\s*\d{4}(?:\s*(?:ti|super|xt|xtx|gre|d))?|\d{4}(?:\s*(?:ti|super|xt|xtx|gre))?)\b/g)) {
+          gpuNegTokenSet.add(m[1]!.replace(/\s+/g, ""));
+        }
+      }
+    }
+    for (const candidate of usable) {
+      if (namedIds.has(candidate.id)) continue;
+      const identityParts = identityPartsOf(candidate);
+      const nameZhNorm = candidate.nameZh ? normalizeModelText(candidate.nameZh) : "";
+      const aliasNorms = candidate.aliases.map(normalizeModelText).filter((alias) => alias.length >= 2);
+      const hitByText =
+        negPhraseNorms.some((phrase) => identityParts.some((part) => partNamesPhrase(part, phrase))) ||
+        negQueryNorms.some((query) => identityParts.some((part) => part === query)) ||
+        aliasNorms.some(
+          (alias) =>
+            negPhraseTexts.some((text) => aliasMentionedIn(alias, text)) ||
+            negQueryTexts.some((text) => aliasMentionedIn(alias, text)),
+        ) ||
+        (nameZhNorm.length >= 2 && negQueryTexts.some((text) => aliasMentionedIn(nameZhNorm, text)));
+      const chipKey = input.category === "gpu" ? normalizeGpuChipKey(candidate.spec["gpuChip"]) : null;
+      const chipCompact = chipKey ? chipKey.replace(/\s+/g, "") : "";
+      const hitByChip =
+        chipCompact.length > 0 &&
+        [...gpuNegTokenSet].some((tok) => {
+          if (/^(rtx|rx)/.test(tok)) {
+            return chipCompact.startsWith(tok) && !isVariantTail(chipCompact.slice(tok.length));
+          }
+          const idx = chipCompact.indexOf(tok);
+          return idx >= 0 && !isVariantTail(chipCompact.slice(idx + tok.length));
+        });
+      if (hitByText || hitByChip) {
+        excludedIds.add(candidate.id);
+        if (chipKey) excludedGpuChips.add(chipKey);
+      }
+    }
+    if (input.category === "gpu" && excludedGpuChips.size > 0) {
+      for (const candidate of usable) {
+        if (namedIds.has(candidate.id)) continue;
+        const chipKey = normalizeGpuChipKey(candidate.spec["gpuChip"]);
+        if (chipKey && excludedGpuChips.has(chipKey)) {
+          excludedIds.add(candidate.id);
+        }
+      }
+    }
+  }
+
   const ranked: CandidateSummary[] = rankCandidates(usable, input.intent, input.priceByCanonicalId, input.now).map(
     (summary): CandidateSummary => ({
       ...summary,
@@ -802,12 +870,16 @@ export function buildCategoryCandidates(input: {
   const rankedEligible = rankedAll.filter((candidate) => !isExcludedByDefault(candidate.generation));
   const afterGen = rankedEligible.length > 0 ? rankedEligible : rankedAll;
   // 显卡默认池策略：大陆普通用户优先推荐有具体品牌的非公零售卡，剔除 FE 公版与无品牌参考卡；
-  // 同时按预算硬封顶（如 <3.5 万剔除 tier 10 的 RTX 5090 / 4090），确保不进入主池或 diversity 桶；
+  // 同时按预算硬封顶（如 <3.5 万剔除 tier 10 的 RTX 5090 / 4090），并排除用户明确否定的型号/芯片；
   // 全池没有合规卡时自动放开，用户主动点名（exact/alias）不受限。
   let rest = afterGen;
+  if (excludedIds.size > 0) {
+    const afterNegation = rest.filter((candidate) => !excludedIds.has(candidate.canonicalId));
+    if (afterNegation.length > 0) rest = afterNegation;
+  }
   if (input.category === "gpu") {
     const usableById = new Map(usable.map((entry) => [entry.id, entry] as const));
-    const brandedAib = afterGen.filter((candidate) => {
+    const brandedAib = rest.filter((candidate) => {
       const entry = usableById.get(candidate.canonicalId);
       return entry ? !isReferenceOrFeGpu(entry) : true;
     });
@@ -824,18 +896,47 @@ export function buildCategoryCandidates(input: {
   }
   stats.excludedByGeneration = rankedAll.length - afterGen.length;
   const k = namedIds.size > 0 ? RECALL_EXACT_K : RECALL_DEFAULT_K;
-  const pooledList = [...named, ...rest].slice(0, k);
 
-  // diversity：主池之外补未出现过的性能档 ≤2
+  // 默认显卡池（无用户点名时）：单芯片软上限 3 张，避免 6 席全被同一芯片占满，释放跨芯片/跨档位给模型权衡
+  const GPU_PER_CHIP_CAP = 3;
+  let orderedRest = rest;
+  if (input.category === "gpu" && named.length === 0 && rest.length > k) {
+    const chipCounts = new Map<string, number>();
+    const diversified: typeof rest = [];
+    const overflow: typeof rest = [];
+    for (const candidate of rest) {
+      const chipKey = normalizeGpuChipKey(candidate.spec["gpuChip"]);
+      if (chipKey) {
+        const count = chipCounts.get(chipKey) ?? 0;
+        if (count >= GPU_PER_CHIP_CAP) {
+          overflow.push(candidate);
+          continue;
+        }
+        chipCounts.set(chipKey, count + 1);
+      }
+      diversified.push(candidate);
+    }
+    orderedRest = [...diversified, ...overflow];
+  }
+  const pooledList = [...named, ...orderedRest].slice(0, k);
+
+  // diversity：主池之外补未出现过的性能档 ≤2（同时读取 spec.tier 与运行时继承的 effectiveTier）
+  const tierOf = (candidate: CandidateSummary): number | undefined => {
+    const own = candidate.spec["tier"];
+    if (typeof own === "number" && Number.isFinite(own)) return own;
+    return typeof candidate.effectiveTier === "number" && Number.isFinite(candidate.effectiveTier)
+      ? candidate.effectiveTier
+      : undefined;
+  };
   const pooledIds = new Set(pooledList.map((candidate) => candidate.canonicalId));
   const seenTiers = new Set(
-    pooledList.map((candidate) => candidate.spec["tier"]).filter((tier): tier is number => typeof tier === "number"),
+    pooledList.map(tierOf).filter((tier): tier is number => typeof tier === "number"),
   );
   const diversity: typeof pooledList = [];
-  for (const candidate of rest) {
+  for (const candidate of orderedRest) {
     if (diversity.length >= RECALL_DIVERSITY_K) break;
     if (pooledIds.has(candidate.canonicalId)) continue;
-    const tier = candidate.spec["tier"];
+    const tier = tierOf(candidate);
     if (typeof tier === "number" && !seenTiers.has(tier)) {
       seenTiers.add(tier);
       diversity.push({ ...candidate, bucket: "diversity" });

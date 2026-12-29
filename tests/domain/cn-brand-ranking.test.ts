@@ -197,4 +197,46 @@ describe("中国大陆主流品牌优先排序", () => {
     expect(named5090.candidates[0]!.canonicalId).toBe("bc-msi-5090");
     expect(named5090.candidates[0]!.bucket).toBe("exact");
   });
+
+  it("否定语境「你疯了给我上5090」绝不误判为点名，反而排除全部 RTX 5090；默认显卡池按单芯片上限 3 张且 diversity 读 effectiveTier", () => {
+    const refEntries: RankedCandidate[] = [
+      { id: "ref-5090", category: "gpu", name: "RTX 5090 FE", aliases: ["5090"], spec: { gpuChip: "RTX 5090", tier: 10, perfScore: 220 }, qualityStatus: "supported" },
+      { id: "ref-5080", category: "gpu", name: "RTX 5080 FE", aliases: ["5080"], spec: { gpuChip: "RTX 5080", tier: 9, perfScore: 175 }, qualityStatus: "supported" },
+      { id: "ref-5070ti", category: "gpu", name: "RTX 5070 Ti", aliases: [], spec: { gpuChip: "RTX 5070 Ti", tier: 8, perfScore: 145 }, qualityStatus: "supported" },
+      { id: "ref-5070", category: "gpu", name: "RTX 5070", aliases: [], spec: { gpuChip: "RTX 5070", tier: 7, perfScore: 115 }, qualityStatus: "supported" },
+    ];
+    const aibs: RankedCandidate[] = [
+      { id: "bc-5090-1", category: "gpu", name: "MSI GeForce RTX 5090 VENTUS 3X", aliases: ["5090"], manufacturer: "MSI", spec: { gpuChip: "RTX 5090" }, qualityStatus: "supported" },
+      { id: "bc-5080-1", category: "gpu", name: "ASUS TUF RTX 5080 OC", aliases: [], manufacturer: "ASUS", spec: { gpuChip: "RTX 5080" }, qualityStatus: "supported" },
+      { id: "bc-5080-2", category: "gpu", name: "MSI RTX 5080 GAMING TRIO", aliases: [], manufacturer: "MSI", spec: { gpuChip: "RTX 5080" }, qualityStatus: "supported" },
+      { id: "bc-5080-3", category: "gpu", name: "Gigabyte RTX 5080 GAMING OC", aliases: [], manufacturer: "Gigabyte", spec: { gpuChip: "RTX 5080" }, qualityStatus: "supported" },
+      { id: "bc-5080-4", category: "gpu", name: "MSI RTX 5080 VENTUS 3X", aliases: [], manufacturer: "MSI", spec: { gpuChip: "RTX 5080" }, qualityStatus: "supported" },
+      { id: "bc-5070ti-1", category: "gpu", name: "ASUS TUF RTX 5070 Ti OC", aliases: [], manufacturer: "ASUS", spec: { gpuChip: "RTX 5070 Ti" }, qualityStatus: "supported" },
+      { id: "bc-5070ti-2", category: "gpu", name: "MSI RTX 5070 Ti GAMING TRIO", aliases: [], manufacturer: "MSI", spec: { gpuChip: "RTX 5070 Ti" }, qualityStatus: "supported" },
+      { id: "bc-5070ti-3", category: "gpu", name: "Gigabyte RTX 5070 Ti WINDFORCE", aliases: [], manufacturer: "Gigabyte", spec: { gpuChip: "RTX 5070 Ti" }, qualityStatus: "supported" },
+      { id: "bc-5070-1", category: "gpu", name: "ASUS Dual RTX 5070 OC", aliases: [], manufacturer: "ASUS", spec: { gpuChip: "RTX 5070" }, qualityStatus: "supported" },
+    ];
+    const all = [...refEntries, ...aibs];
+
+    // 即便无预算，说「你疯了给我上5090」也不能把 5090 当成 exact/alias 点名，且默认池排除 5090
+    const negated = buildCategoryCandidates({
+      entries: all,
+      category: "gpu",
+      intent: { ...INTENT, budgetCents: null },
+      queries: ["你疯了给我上5090，5090一张显卡都好几万了"],
+    });
+    expect(negated.candidates.some((c) => c.bucket === "exact" || c.bucket === "alias")).toBe(false);
+    expect(negated.candidates.some((c) => c.canonicalId.includes("5090"))).toBe(false);
+
+    // 2 万默认池：单芯片 ≤3 张（同时有 5080 与 5070 Ti），且 diversity 读取 effectiveTier 补进 RTX 5070（tier 7）
+    const diversified = buildCategoryCandidates({
+      entries: all,
+      category: "gpu",
+      intent: { ...INTENT, budgetCents: 2_000_000, useCases: ["直播", "游戏"] },
+    });
+    const count5080 = diversified.candidates.filter((c) => c.spec["gpuChip"] === "RTX 5080").length;
+    expect(count5080).toBeLessThanOrEqual(3);
+    expect(diversified.candidates.some((c) => c.spec["gpuChip"] === "RTX 5070 Ti")).toBe(true);
+    expect(diversified.candidates.some((c) => c.bucket === "diversity" && c.spec["gpuChip"] === "RTX 5070")).toBe(true);
+  });
 });

@@ -6,6 +6,7 @@ import {
   modelTokens,
   normalizeModelText,
   normalizeModelTextWithSeparators,
+  splitPositiveAndNegatedClauses,
 } from "@/domain/catalog/normalize";
 
 // M2 Task 1：型号文本规范化（launch-readiness §6.1 召回顺序第一步）。
@@ -97,5 +98,31 @@ describe("aliasMatchBlockedByVariantTail（型号变体消歧，M3）", () => {
     for (const text of ["AMD Ryzen 7 7800X3D", "RTX 5080 FE 公版（16GB）", "预算 1.5 万，玩 3A 游戏"]) {
       expect(normalizeModelTextWithSeparators(text).value).toBe(normalizeModelText(text));
     }
+  });
+});
+
+describe("splitPositiveAndNegatedClauses（否定语境拆句，防误判点名）", () => {
+  it("拒绝/太贵/疯了上某型号全部归入 negated，不进 positive", () => {
+    const r = splitPositiveAndNegatedClauses("你疯了给我上5090，5090一张显卡都好几万了");
+    expect(r.positive).toEqual([]);
+    expect(r.negated).toEqual(["你疯了给我上5090", "5090一张显卡都好几万了"]);
+  });
+
+  it("替换句式左右拆分：把 5090 换成 5080 同时排除 5090 并点名 5080", () => {
+    expect(splitPositiveAndNegatedClauses("把 5090 换成 5080")).toEqual({
+      positive: ["5080"],
+      negated: ["5090"],
+    });
+    expect(splitPositiveAndNegatedClauses("换成 4070S")).toEqual({
+      positive: ["4070S"],
+      negated: [],
+    });
+  });
+
+  it("混合句式：不要华擎，预算 2 万", () => {
+    expect(splitPositiveAndNegatedClauses("不要华擎，预算 2 万")).toEqual({
+      positive: ["预算 2 万"],
+      negated: ["不要华擎"],
+    });
   });
 });

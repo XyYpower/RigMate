@@ -133,3 +133,35 @@ export function aliasMentionedIn(aliasNorm: string, text: NormalizedText): boole
   }
   return false;
 }
+
+const CLAUSE_SPLIT_RE = /[，,。！？!?；;\n]+/;
+const REPLACE_CLAUSE_RE = /^(?:把|将)?(.*?)(?:换成|改为|改成|替换成|换为)(.+)$/;
+const NEGATION_CLAUSE_RE =
+  /不要|别用|别上|别给|别配|不用|不想用|拒绝|排除|换掉|去掉|剔除|别买|不买|别选|不选|不考虑|疯了.*上|上不了|买不起|太贵|好几万|咋可能上|怎么可能上|不可能上|用不起/;
+
+/**
+ * 将用户语句拆分为正向点名子句与否定/排除子句，防止「别用 5090 / 你疯了给我上 5090 / 把 5090 换成 5080」
+ * 被召回器误判为「用户主动点名 RTX 5090」而强行锁回方案。
+ */
+export function splitPositiveAndNegatedClauses(query: string): { positive: string[]; negated: string[] } {
+  const positive: string[] = [];
+  const negated: string[] = [];
+  for (const rawClause of query.split(CLAUSE_SPLIT_RE)) {
+    const clause = rawClause.trim();
+    if (!clause) continue;
+    const replaceMatch = clause.match(REPLACE_CLAUSE_RE);
+    if (replaceMatch) {
+      const removed = replaceMatch[1]!.trim();
+      const target = replaceMatch[2]!.trim();
+      if (removed) negated.push(removed);
+      if (target) positive.push(target);
+      continue;
+    }
+    if (NEGATION_CLAUSE_RE.test(clause)) {
+      negated.push(clause);
+    } else {
+      positive.push(clause);
+    }
+  }
+  return { positive, negated };
+}

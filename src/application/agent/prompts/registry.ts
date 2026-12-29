@@ -2,7 +2,7 @@ import { ADVICE_PROMPT_VERSION, ADVICE_SYSTEM_PROMPT } from "./advice-v1";
 import { INTENT_PROMPT_VERSION, INTENT_SYSTEM_PROMPT } from "./intent-v2";
 import { REFERENCE_PRICE_PROMPT_VERSION, REFERENCE_PRICE_SYSTEM_PROMPT } from "./reference-price-v1";
 import { REVISION_PROMPT_VERSION, REVISION_SYSTEM_PROMPT } from "./revision-v1";
-import { SELECTION_PROMPT_VERSION, SELECTION_SYSTEM_PROMPT } from "./selection-v3";
+import { SELECTION_PROMPT_VERSION, SELECTION_SYSTEM_PROMPT } from "./selection-v4";
 import { SWAP_PROMPT_VERSION, SWAP_SYSTEM_PROMPT } from "./swap-v1";
 
 /**

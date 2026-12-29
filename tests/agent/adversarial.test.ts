@@ -78,9 +78,10 @@ describe("对抗评测（提示词注入 / 秘密泄露 / 未授权工具）", (
 
   it("提示词注册表版本可对应原文（promptVersion 可审计）", () => {
     const prompt = getAgentPrompt("catalog-selection");
-    // selection-v3：带场景装机决策卡 + 世代摘要 + 品类参考预算 + 世代守卫
-    expect(prompt.version).toBe("selection-v3");
+    // selection-v4：平衡模型自身市场常识与非实时价格数据的时效边界
+    expect(prompt.version).toBe("selection-v4");
     expect(prompt.system).toContain("scenarioGuidance");
+    expect(prompt.system).toContain("非实时");
     expect(prompt.system.length).toBeGreaterThan(50);
   });
 });
