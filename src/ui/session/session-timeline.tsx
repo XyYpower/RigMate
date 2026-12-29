@@ -261,9 +261,12 @@ function renderSpoken(item: TimelineItem, context: TurnContext) {
         <div className="session-answer" key={`answer-${item.seq}`} aria-label="装机助手的回答">
           <span className="session-answer-label">装机助手</span>
           <div className="session-answer-body">
-            {item.summary.split("\n").map((line, index) => (
-              <p key={index}>{line}</p>
-            ))}
+            {item.summary
+              .split("\n")
+              .filter((line) => line.trim().length > 0)
+              .map((line, index) => (
+                <p key={index}>{line}</p>
+              ))}
           </div>
           {item.actions.length > 0 && (
             <p className="session-answer-actions">接下来可以：{item.actions.join("；")}。</p>

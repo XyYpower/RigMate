@@ -215,7 +215,14 @@ export function narrateUnavailableNamed(names: readonly string[]): string | null
 }
 
 /** 助手的可失败步骤（与工具名解耦：服务层与前端各自映射到工具 id） */
-export type AssistantStep = "intent" | "selection" | "swap" | "revision" | "advice" | "reference_price";
+export type AssistantStep =
+  | "intent"
+  | "selection"
+  | "swap"
+  | "revision"
+  | "advice"
+  | "reference_price"
+  | "hardware_qa";
 
 /** 各步骤没成功时的统一说法：服务层发事件与前端兜底（旧事件里存着原始报错）共用这一份 */
 export const STEP_FAILURE_TEXT: Record<AssistantStep, string> = {
@@ -225,6 +232,7 @@ export const STEP_FAILURE_TEXT: Record<AssistantStep, string> = {
   revision: "AI 理解修改这次没有成功，已改用本地规则理解。",
   advice: "经验建议这次没有生成，不影响方案。",
   reference_price: "参考价这次没有估算出来，不影响方案。",
+  hardware_qa: "AI 硬件问答这次没有成功，已改用基础说明回答。",
 };
 
 /** 过程异常（按 errorCode）的用户说法；原始原因只留在事件的 fallback 与服务器日志里 */

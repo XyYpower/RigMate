@@ -1,5 +1,6 @@
 import { ADVICE_PROMPT_VERSION, ADVICE_SYSTEM_PROMPT } from "./advice-v1";
 import { INTENT_PROMPT_VERSION, INTENT_SYSTEM_PROMPT } from "./intent-v2";
+import { HARDWARE_QA_PROMPT_VERSION, HARDWARE_QA_SYSTEM_PROMPT } from "./qa-v1";
 import { REFERENCE_PRICE_PROMPT_VERSION, REFERENCE_PRICE_SYSTEM_PROMPT } from "./reference-price-v1";
 import { REVISION_PROMPT_VERSION, REVISION_SYSTEM_PROMPT } from "./revision-v1";
 import { SELECTION_PROMPT_VERSION, SELECTION_SYSTEM_PROMPT } from "./selection-v4";
@@ -11,7 +12,14 @@ import { SWAP_PROMPT_VERSION, SWAP_SYSTEM_PROMPT } from "./swap-v1";
  * AgentEvent.promptVersion 取自这里，保证"事件里的版本号 ↔ 提示词原文"可对应。
  */
 
-export type AgentPromptKind = "catalog-selection" | "swap" | "advice" | "intent" | "revision" | "reference-price";
+export type AgentPromptKind =
+  | "catalog-selection"
+  | "swap"
+  | "advice"
+  | "intent"
+  | "revision"
+  | "reference-price"
+  | "hardware-qa";
 
 export type AgentPromptRegistration = {
   version: string;
@@ -42,6 +50,10 @@ export const AGENT_PROMPTS: Record<AgentPromptKind, AgentPromptRegistration> = {
   revision: {
     version: REVISION_PROMPT_VERSION,
     system: REVISION_SYSTEM_PROMPT,
+  },
+  "hardware-qa": {
+    version: HARDWARE_QA_PROMPT_VERSION,
+    system: HARDWARE_QA_SYSTEM_PROMPT,
   },
 };
 

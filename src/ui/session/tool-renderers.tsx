@@ -22,6 +22,7 @@ const TOOL_META: Record<string, ToolMeta> = {
   select_catalog_candidates: { label: "AI 挑选型号", detailLabel: "选中型号" },
   propose_swap: { label: "AI 更换型号", detailLabel: "候选" },
   revise_intent: { label: "AI 理解修改" },
+  answer_hardware_qa: { label: "硬件咨询" },
   // 非阻塞后台任务（方案落库后才到达）：注册后才不会落到「工具调用」兜底标签
   generate_advice: { label: "经验建议" },
   generate_reference_prices: { label: "参考价估算" },
@@ -39,6 +40,7 @@ const TOOL_STEP: Record<string, AssistantStep> = {
   select_catalog_candidates: "selection",
   propose_swap: "swap",
   revise_intent: "revision",
+  answer_hardware_qa: "hardware_qa",
   generate_advice: "advice",
   generate_reference_prices: "reference_price",
 };

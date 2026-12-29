@@ -3,12 +3,13 @@ import { designRequestInputSchema, designRevisionInputSchema, type AgentEvent, t
 import { loadActiveSourcedCatalog } from "@/infra/catalog-import/load";
 import { resolveLlmConfigFromEnv, type LlmConfig } from "@/infra/llm/client";
 import { generateExperienceAdvice } from "./advice-llm";
+import { answerHardwareQuestionWithLlm, OFF_TOPIC_REDIRECT_ANSWER } from "./qa-llm";
 import { generateReferencePrices } from "./reference-price-llm";
 import { guardReferencePrices } from "@/domain/design/reference-price";
 import { parseIntentWithLlm, proposeSwapWithLlm, reviseIntentWithLlm, selectCatalogCandidatesWithLlm } from "./intent-llm";
 import { loadPriceContext } from "./price-context";
 import { parseDesignIntent, intentNeedsInput, followupQuestionFor, hasExplicitNoAppearance } from "@/domain/design/intent";
-import { classifyRevision } from "@/domain/design/revision-route";
+import { classifyRevision, isClearlyOffTopic, isPureConsultationInput } from "@/domain/design/revision-route";
 import { buildExplainAnswer, renderAnswerDraft } from "@/domain/design/explain";
 import { reviseIntentWithRules } from "@/domain/design/revision";
 import { buildConversationContext } from "@/domain/design/conversation-context";
@@ -503,6 +504,114 @@ function fieldLabels(fields: IntentField[]): string {
   return fields.map((field) => INTENT_FIELD_LABELS[field] ?? field).join("、");
 }
 
+function recentUserMessages(requestId: string, limit = 6): string[] {
+  return listAgentEventLog(requestId)
+    .filter((entry) => entry.payload.type === "user_message")
+    .map((entry) => (entry.payload as { type: "user_message"; text: string }).text.trim())
+    .filter(Boolean)
+    .slice(-limit);
+}
+
+const OFFLINE_CONSULTATION_FALLBACK = {
+  summary:
+    "当前未接入在线 AI 问答模型，我可以直接按本地目录帮你出配置并核验兼容。\n告诉我你的预算和主要用途（如 2K 游戏、视频剪辑、本地 AI 部署），我会立刻为你搭配一套方案。",
+  actions: ["告诉我预算和主要用途，开始生成方案"],
+};
+
+/**
+ * 统一硬件问答 / 无关话题引导通道（只读、不改方案）：
+ * - 明显无关话题直接礼貌引导回电脑硬件与装机，不浪费 LLM 调用；
+ * - 配置了大模型时走 qa-v1 回答硬件对比/帧率/瓶颈/显存/方案质疑/模型说明；
+ * - 未配置或 LLM 失败时返回 answered: false，由调用方决定确定性兜底文案。
+ */
+async function runHardwareQaTurn(input: {
+  runId: string;
+  question: string;
+  proposal: DesignProposal | null;
+  intent: StructuredIntent | null;
+  recentMessages: readonly string[];
+  deterministicDraft: string | null;
+  llmConfig: LlmConfig | null;
+  emitRig: (payload: RigEvent) => void;
+  events: AgentEvent[];
+}): Promise<{ answered: boolean; summary: string | null }> {
+  const { runId, question, proposal, intent, recentMessages, deterministicDraft, llmConfig, emitRig, events } = input;
+  if (isClearlyOffTopic(question)) {
+    events.push(event(runId, "understanding", "started", "正在理解你的输入。"));
+    events.push(event(runId, "understanding", "completed", "这是与电脑硬件无关的话题，保持当前状态。"));
+    emitRig({ type: "phase", runId, phase: "understanding", message: "这是与电脑硬件无关的话题，保持当前状态。" });
+    emitRig({
+      type: "answer",
+      runId,
+      summary: OFF_TOPIC_REDIRECT_ANSWER.summary,
+      actions: [...OFF_TOPIC_REDIRECT_ANSWER.actions],
+    });
+    return { answered: true, summary: OFF_TOPIC_REDIRECT_ANSWER.summary };
+  }
+  if (!llmConfig) {
+    return { answered: false, summary: null };
+  }
+  const qaStartedAt = now();
+  emitRig({
+    type: "tool_call",
+    runId,
+    tool: "answer_hardware_qa",
+    state: "running",
+    detail: "正在结合硬件知识与当前方案整理回答。",
+    resultIds: [],
+    startedAt: qaStartedAt,
+    finishedAt: null,
+  });
+  const result = await withLlmDeadline(
+    answerHardwareQuestionWithLlm({
+      question,
+      modelName: llmConfig.model,
+      proposal,
+      intent,
+      recentMessages,
+      deterministicDraft,
+      config: llmConfig,
+      thinking: "disabled",
+      maxTokens: 1200,
+    }),
+    LLM_FAIL("硬件问答看门狗超时，已改用基础说明回答。"),
+    llmConfig,
+  );
+  if (!result.ok) {
+    console.warn("[design] AI 硬件问答未成功：", result.reason);
+    emitRig({
+      type: "tool_call",
+      runId,
+      tool: "answer_hardware_qa",
+      state: "error",
+      detail: STEP_FAILURE_TEXT.hardware_qa,
+      resultIds: [],
+      startedAt: qaStartedAt,
+      finishedAt: now(),
+    });
+    return { answered: false, summary: null };
+  }
+  const qa = result.data;
+  emitRig({
+    type: "tool_call",
+    runId,
+    tool: "answer_hardware_qa",
+    state: "done",
+    detail: qa.offTopic ? "已礼貌引导回电脑硬件与装机话题。" : "已整理硬件解答。",
+    resultIds: [],
+    startedAt: qaStartedAt,
+    finishedAt: now(),
+  });
+  const fallbackActions = proposal
+    ? ["直接说想调整的配件或预算"]
+    : ["告诉我预算和用途，让我出一套完整配置"];
+  const actions = qa.suggestedActions.length > 0 ? qa.suggestedActions : fallbackActions;
+  events.push(event(runId, "understanding", "started", "正在理解你的硬件问题。"));
+  events.push(event(runId, "understanding", "completed", qa.offTopic ? "已礼貌引导回装机话题。" : "已回答硬件问题，未改动方案。"));
+  emitRig({ type: "answer", runId, summary: qa.answer, actions });
+  return { answered: true, summary: qa.answer };
+}
+
 /**
  * 混合建议层（hybrid-llm-advice 计划 Task 3）：正式方案生成并完成兼容检查后调用。
  * 建议失败只留 error 事件并返回空数组，绝不阻断、不修改正式方案——
@@ -678,6 +787,44 @@ export async function createDesignRequest(
   };
   saveDesignRequest(request);
   options.onStarted?.(requestId);
+  // 首轮三路分流：纯硬件咨询或无关话题直接走问答通道，不误导进"先聊聊预算吧"追问或强行出方案
+  if (isPureConsultationInput(data.rawInput, data.budgetCents ?? null)) {
+    if (request.status !== "needs_input") {
+      updateDesignRequestIntent(requestId, intent, "needs_input");
+    }
+    emit(runId, { type: "phase", runId, phase: "understanding", message: "正在理解你的硬件咨询。" });
+    const qaResult = await runHardwareQaTurn({
+      runId,
+      question: data.rawInput,
+      proposal: null,
+      intent,
+      recentMessages: [data.rawInput],
+      deterministicDraft: null,
+      llmConfig,
+      emitRig: (payload) => emit(runId, payload),
+      events,
+    });
+    if (!qaResult.answered) {
+      events.push(event(run.id, "understanding", "completed", "已提示当前问答能力边界，等待用户提供预算和用途。"));
+      emit(runId, {
+        type: "answer",
+        runId,
+        summary: OFFLINE_CONSULTATION_FALLBACK.summary,
+        actions: [...OFFLINE_CONSULTATION_FALLBACK.actions],
+      });
+    }
+    emit(runId, { type: "run_completed", runId, status: "ok" });
+    run.status = "completed";
+    run.completedAt = now();
+    saveAgentRun(run);
+    return {
+      request: { ...request, intent, status: "needs_input" as const },
+      proposal: null,
+      run,
+      changes: [],
+      versions: [],
+    };
+  }
   if (llmConfig) {
     const intentStartedAt = now();
     emit(runId, {
@@ -883,9 +1030,28 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
   // M3 快速路由：确定性分类器先决定走法——规则能处理不调模型，问句不重新生成
   const revisionRoute = latest ? classifyRevision(instruction) : "llm";
   if (latest && revisionRoute === "question") {
-    // 说明类问题：能定位方案内类别时给确定性解释（M4 AnswerDraft，模型零参与），
-    // 定位不到再回落到通用指引；方案与版本保持不动（blueprint §2：不重新生成）
+    // 硬件 / 方案问答与无关话题：绝不重新生成方案或推进版本号。
+    // 先算确定性锚点事实（ExplainDraft），配了大模型时经 qa-v1 给出完整解答；
+    // 未配置或模型失败时回落到原有确定性说明，保持离线与 E2E 零回退。
     const draft = buildExplainAnswer({ instruction, proposal: latest });
+    const qaResult = await runHardwareQaTurn({
+      runId,
+      question: instruction,
+      proposal: latest,
+      intent: request.intent,
+      recentMessages: recentUserMessages(requestId),
+      deterministicDraft: draft ? renderAnswerDraft(draft) : null,
+      llmConfig,
+      emitRig,
+      events,
+    });
+    if (qaResult.answered) {
+      emitRig({ type: "run_completed", runId, status: "ok" });
+      run.status = "completed";
+      run.completedAt = now();
+      saveAgentRun(run);
+      return { request, proposal: latest, run, changes: [], versions: findProposals(requestId) };
+    }
     const guidance = draft
       ? renderAnswerDraft(draft)
       : "这是说明类问题，不用改方案。每件配置的入选理由与取舍在「为什么这样搭配 / 取舍说明」里可展开查看；要调整配置直接说改哪里，例如「换成白色机箱」。";
@@ -905,6 +1071,34 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
     return { request, proposal: latest, run, changes: [], versions: findProposals(requestId) };
   }
   if (!latest) {
+    // 方案生成前的补充轮里若用户插问硬件知识或无关话题，先回答而不误当槽位追问
+    if (isPureConsultationInput(instruction, null)) {
+      emitRig({ type: "phase", runId, phase: "understanding", message: "正在结合上下文回答你的硬件问题。" });
+      const qaResult = await runHardwareQaTurn({
+        runId,
+        question: instruction,
+        proposal: null,
+        intent: request.intent,
+        recentMessages: recentUserMessages(requestId),
+        deterministicDraft: null,
+        llmConfig,
+        emitRig,
+        events,
+      });
+      if (!qaResult.answered) {
+        emitRig({
+          type: "answer",
+          runId,
+          summary: OFFLINE_CONSULTATION_FALLBACK.summary,
+          actions: [...OFFLINE_CONSULTATION_FALLBACK.actions],
+        });
+      }
+      emitRig({ type: "run_completed", runId, status: "ok" });
+      run.status = "completed";
+      run.completedAt = now();
+      saveAgentRun(run);
+      return { request, proposal: null, run, changes: [], versions: [] };
+    }
     // needs_input 会话的补充目标（agent-ui P3）：
     // - 聚合所有历史 user_message，确保第 3 轮不会忘掉第 2 轮说过的用途；
     // - 配置了大模型时先调 LLM 理解补充，失败或未配置再回退规则修订 + 全文规则理解；
