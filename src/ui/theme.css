@@ -1,11 +1,14 @@
 /*
- * RigMate 设计 tokens ——「精密仪器 × 现代 Agent」主题（DESIGN.md v5，2026-12-16 重构）
+ * RigMate 设计 tokens —— 桌面应用级双主题工作台（DESIGN.md v6，2026-12-29 重构）
  *
- * 契约：根目录 DESIGN.md（v5）。
- * --wb-* 唯一体系：暖纸画布 + 纯白浮面 + 石墨导航 + 仪器橙唯一强调。
- * v5 变更：中性色转暖（冷灰蓝→暖石）、导航改深色石墨、圆角增大、阴影柔化分层。
+ * 契约：根目录 DESIGN.md（v6）。
+ * --wb-* 唯一体系：冷灰白专业亮色（默认）/ 纯暗黑硬件控制台（data-theme="dark"）
+ * 主色：专业科技蓝 / 靛蓝 Indigo；1px 精密切割线优先，紧凑圆角（8 / 6 / 4）。
  */
-:root {
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
   /* 字号刻度（固定 1.2 比率）：禁流式标题；标签/按钮/数据永不用展示字号。基准 14px。 */
   --wb-text-xs: 11px;
   --wb-text-sm: 12px;
@@ -14,8 +17,8 @@
   --wb-text-lg: 17px;
   --wb-text-xl: 20px;
   --wb-text-2xl: 24px;
-  --wb-text-hero: 34px;
-  --wb-text-kpi: 30px;
+  --wb-text-hero: 30px;
+  --wb-text-kpi: 28px;
 
   /* 间距比例尺（4px 基准） */
   --space-3xs: 2px;
@@ -29,81 +32,147 @@
 
   /* 动效：状态动效专用；装饰性动效零容忍 */
   --dur-micro: 120ms;
-  --dur-short: 220ms;
+  --dur-short: 200ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* 深色石墨导航（v5 签名表面）：承载品牌与导航，内容区保持明亮 */
-  --wb-chrome: #20242c;
-  --wb-chrome-hover: #2b303a;
-  --wb-chrome-active: #313743;
-  --wb-chrome-text: #c6ccd6;
-  --wb-chrome-text-strong: #f2f4f7;
-  --wb-chrome-text-faint: #7d8593;
-  --wb-chrome-line: rgba(255, 255, 255, 0.08);
+  /* 应用外壳尺寸 */
+  --wb-sidebar-width: 220px;
+  --wb-topbar-height: 48px;
 
-  /* 反白墨色：橙底/深底上的文字 */
+  /* 左侧栏表面（亮色：冷静浅灰应用导轨） */
+  --wb-chrome: #f4f5f8;
+  --wb-chrome-hover: #eaedf2;
+  --wb-chrome-active: #e4e8f4;
+  --wb-chrome-text: #475569;
+  --wb-chrome-text-strong: #0f172a;
+  --wb-chrome-text-faint: #64748b;
+  --wb-chrome-line: #e2e5ec;
+
+  /* 反白墨色：主色底上的文字 */
   --wb-ink-inverse: #ffffff;
   /* 斜纹色：余量尺未计价 hatch */
-  --wb-hatch: rgba(124, 130, 136, 0.28);
+  --wb-hatch: rgba(100, 116, 139, 0.24);
   /* 字体 token */
-  --font-ui: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-ui: "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
 
-  /* 暖石中性色（表面分层，禁止跨层使用）：比旧冷灰更暖、更柔和 */
-  --wb-canvas: #f5f4f1;
+  /* 冷灰白专业亮色表面 */
+  --wb-canvas: #f8f9fb;
   --wb-surface: #ffffff;
-  --wb-surface-subtle: #f9f8f6;
-  --wb-hover: #f7f6f3;
-  --wb-hairline: #e8e5e0;
-  --wb-hairline-strong: #d9d4cc;
-  --wb-ink: #1b1f24;
-  --wb-ink-muted: #626a74;
-  --wb-ink-faint: #a3a8af;
+  --wb-surface-subtle: #f4f6f9;
+  --wb-hover: #eff2f6;
+  --wb-hairline: #e4e7ee;
+  --wb-hairline-strong: #cfd5e2;
+  --wb-ink: #0f172a;
+  --wb-ink-muted: #475569;
+  --wb-ink-faint: #94a3b8;
 
-  /* 仪器橙：唯一主动作色（品牌色不变，柔化 soft 底） */
-  --wb-accent: #f4581c;
-  --wb-accent-hover: #e04a0f;
-  --wb-accent-soft: #fdf0e7;
+  /* 主色 Indigo：唯一主动作色 */
+  --wb-accent: #4f46e5;
+  --wb-accent-hover: #4338ca;
+  --wb-accent-soft: #eef2ff;
+  --wb-accent-ring: rgba(79, 70, 229, 0.18);
 
   /* 语义色（实色 + 徽章底）：只表达真实状态 */
-  --wb-pass: #16a34a;
-  --wb-pass-soft: #ecfdf3;
-  --wb-warn: #d97706;
-  --wb-warn-soft: #fffaeb;
+  --wb-pass: #15803d;
+  --wb-pass-soft: #f0fdf4;
+  --wb-warn: #b45309;
+  --wb-warn-soft: #fffbeb;
   --wb-block: #dc2626;
-  --wb-block-soft: #fef3f2;
-  --wb-unknown: #6b7280;
-  --wb-unknown-soft: #f3f2ef;
+  --wb-block-soft: #fef2f2;
+  --wb-unknown: #64748b;
+  --wb-unknown-soft: #f1f5f9;
 
-  /* 输入三态（冷静不发光） */
-  --wb-hairline-input-hover: #a8adb3;
-  --wb-input-focused: #fffdfb;
+  /* 输入三态（冷静精工） */
+  --wb-hairline-input-hover: #94a3b8;
+  --wb-input-focused: #ffffff;
 
-  /* 形状（圆角按嵌套深度衰减，v5 整体增大一档，更现代） */
-  --wb-radius-panel: 14px;
-  --wb-radius-control: 10px;
-  --wb-radius-nested: 8px;
+  /* 形状（紧凑桌面应用圆角：panel 8 / control 6 / nested 4） */
+  --wb-radius-panel: 8px;
+  --wb-radius-control: 6px;
+  --wb-radius-nested: 4px;
 
-  /* 阴影（v5 柔化分层：面板轻、浮层深，弱化生硬单线） */
-  --wb-shadow-panel: 0 1px 2px rgba(27, 31, 36, 0.04), 0 2px 6px rgba(27, 31, 36, 0.03);
-  --wb-shadow-raised: 0 2px 4px rgba(27, 31, 36, 0.05), 0 8px 20px rgba(27, 31, 36, 0.05);
-  --wb-shadow-overlay: 0 12px 32px rgba(27, 31, 36, 0.14);
+  /* 阴影（克制微弱，靠 1px 分割线与底色分层） */
+  --wb-btn-shadow: 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --wb-shadow-panel: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --wb-shadow-raised: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.04);
+  --wb-shadow-overlay: 0 8px 24px rgba(15, 23, 42, 0.12);
   --wb-fast: var(--dur-micro);
   --wb-slow: var(--dur-short);
 
-  /* ---- 决策台扩展：固定十六进制，不用渐变/玻璃 ---- */
-  /* 石墨结构色：轨道节点、标尺刻度文字等重结构元素 */
-  --wb-graphite: #2b313a;
-  --wb-graphite-soft: #454d58;
-  /* 铝灰槽位色：空槽位底与槽位边框 */
-  --wb-alu: #cfd4db;
-  --wb-alu-soft: #eceef1;
-  /* 蓝灰资料色：资料/参考类信息（区别于中性 unknown 灰） */
-  --wb-slate: #4a5a6c;
-  --wb-slate-soft: #edf1f5;
-  /* 轨道线：装配轨道的连接线 */
-  --wb-rail-line: #ddd9d3;
-  /* 标尺线：预算标尺的轨道与刻度 */
-  --wb-ruler-line: #cbc6bd;
-  --wb-ruler-tick: #a3a8af;
+  /* 结构与资料色 */
+  --wb-graphite: #1e293b;
+  --wb-graphite-soft: #475569;
+  --wb-alu: #cbd5e1;
+  --wb-alu-soft: #f1f5f9;
+  --wb-slate: #334155;
+  --wb-slate-soft: #eef2f7;
+  --wb-rail-line: #dbe1ec;
+  --wb-ruler-line: #cbd5e1;
+  --wb-ruler-tick: #94a3b8;
+
+  /* 点阵底纹（首页启动台） */
+  --wb-dot-grid: #dde2ec;
+}
+
+/* ============================================================================
+   纯暗黑硬件控制台（Linear / Cursor Dark 风格）
+   ========================================================================== */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --wb-chrome: #0d0f14;
+  --wb-chrome-hover: #171b24;
+  --wb-chrome-active: rgba(99, 102, 241, 0.16);
+  --wb-chrome-text: #94a3b8;
+  --wb-chrome-text-strong: #f8fafc;
+  --wb-chrome-text-faint: #64748b;
+  --wb-chrome-line: #1e2330;
+
+  --wb-ink-inverse: #ffffff;
+  --wb-hatch: rgba(148, 163, 184, 0.22);
+
+  --wb-canvas: #0a0c10;
+  --wb-surface: #11141b;
+  --wb-surface-subtle: #161a23;
+  --wb-hover: #1c212e;
+  --wb-hairline: #1f2533;
+  --wb-hairline-strong: #2d3548;
+  --wb-ink: #f1f5f9;
+  --wb-ink-muted: #94a3b8;
+  --wb-ink-faint: #64748b;
+
+  --wb-accent: #6366f1;
+  --wb-accent-hover: #818cf8;
+  --wb-accent-soft: rgba(99, 102, 241, 0.16);
+  --wb-accent-ring: rgba(99, 102, 241, 0.28);
+
+  --wb-pass: #4ade80;
+  --wb-pass-soft: rgba(34, 197, 94, 0.14);
+  --wb-warn: #fbbf24;
+  --wb-warn-soft: rgba(245, 158, 11, 0.15);
+  --wb-block: #f87171;
+  --wb-block-soft: rgba(239, 68, 68, 0.16);
+  --wb-unknown: #94a3b8;
+  --wb-unknown-soft: rgba(148, 163, 184, 0.14);
+
+  --wb-hairline-input-hover: #475569;
+  --wb-input-focused: #141822;
+
+  --wb-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --wb-shadow-panel: none;
+  --wb-shadow-raised: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --wb-shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.55);
+
+  --wb-graphite: #e2e8f0;
+  --wb-graphite-soft: #94a3b8;
+  --wb-alu: #2d3548;
+  --wb-alu-soft: #161a23;
+  --wb-slate: #cbd5e1;
+  --wb-slate-soft: rgba(148, 163, 184, 0.12);
+  --wb-rail-line: #262e40;
+  --wb-ruler-line: #334155;
+  --wb-ruler-tick: #64748b;
+
+  --wb-dot-grid: #1a202d;
 }

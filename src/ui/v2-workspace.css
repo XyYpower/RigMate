@@ -153,7 +153,7 @@
   transition: border-color var(--wb-fast), background var(--wb-fast), box-shadow var(--wb-fast);
 }
 .revision-inline input::placeholder { color: var(--wb-ink-faint); }
-.revision-inline input:focus { outline: none; border-color: var(--wb-accent); background: var(--wb-surface); box-shadow: 0 0 0 3px var(--wb-accent-soft); }
+.revision-inline input:focus { outline: none; border-color: var(--wb-accent); background: var(--wb-surface); box-shadow: 0 0 0 3px var(--wb-accent-ring); }
 .revision-inline-submit { border-radius: 999px !important; padding: 10px 14px !important; }
 .header-title-version { color: var(--wb-ink-faint); font-weight: 600; font-size: var(--wb-text-base); }
 .header-budget-summary {
@@ -185,12 +185,13 @@
   .design-desk-aside { display: none; }
 }
 
-/* 推荐摘要卡（浅橙底，参考图 C 位） */
+/* 推荐摘要卡（v6：纯净表面 + 左侧 Indigo 结构线，去掉大块浅橙底） */
 .build-summary {
   display: flex; justify-content: space-between; gap: 32px;
-  margin-top: 20px; padding: 20px 24px;
-  background: var(--wb-accent-soft);
-  border: 1px solid color-mix(in srgb, var(--wb-accent) 18%, transparent);
+  margin-top: 16px; padding: 18px 20px;
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-hairline);
+  border-left: 3px solid var(--wb-accent);
   border-radius: var(--wb-radius-panel);
 }
 .build-summary-main { min-width: 0; }
@@ -285,12 +286,13 @@
 .build-parts-detail a { color: var(--wb-ink); font-weight: 600; text-underline-offset: 3px; }
 .build-parts-detail a:hover { color: var(--wb-accent); }
 
-/* 决策条 */
+/* 决策条（v6：Indigo 细边框 + 左侧结构线，适配亮/暗双主题） */
 .decision-banner {
   display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;
-  margin-top: 16px; padding: 16px 20px;
-  background: var(--wb-accent-soft);
-  border: 1px solid color-mix(in srgb, var(--wb-accent) 18%, transparent);
+  margin-top: 16px; padding: 14px 18px;
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-hairline);
+  border-left: 3px solid var(--wb-accent);
   border-radius: var(--wb-radius-panel);
 }
 .decision-banner-main { display: flex; gap: 12px; min-width: 0; }
@@ -514,10 +516,9 @@
    决策台语言统一（2026-10-08 UI 重置 Task 6）：辅助页面页头与审核状态
    ========================================================================== */
 
-/* DIY 页：WorkspaceHeader 独立成行，与 .shell 内容带对齐 */
 .shell > .workbench-header {
-  margin: 0 -2px 14px;
-  padding-inline: 2px;
+  margin: 0;
+  padding-inline: 20px;
 }
 
 /* 证据台账：审核状态徽章（待复核不是通过，已驳回为红） */
@@ -654,7 +655,7 @@
   border-radius: var(--wb-radius-control);
   background: var(--wb-surface); color: var(--wb-ink); font-size: var(--wb-text-base);
 }
-.hw-explore .hw-searchbar input:focus { outline: none; border-color: var(--wb-accent); box-shadow: 0 0 0 3px var(--wb-accent-soft); }
+.hw-explore .hw-searchbar input:focus { outline: none; border-color: var(--wb-accent); box-shadow: 0 0 0 3px var(--wb-accent-ring); }
 .hw-explore .hw-searchbar .button { flex: none; }
 .hw-hits { border-top: 1px solid var(--wb-hairline); }
 .hw-hits th { border-bottom: 1px solid var(--wb-hairline); }
@@ -680,39 +681,34 @@
 .hw-panel-block .hw-table tr:last-child td { border-bottom: 0; }
 .hw-panel-block .hw-section-note { margin: 10px 0 10px; }
 
-/* 页面骨架：WorkspaceHeader 独立成行 */
-.hw-page .workbench-header {
-  margin: 0 calc(-1 * clamp(16px, 3vw, 32px));
-  border-left: 0; border-right: 0; border-top: 0;
-}
-
-/* ============================================================================
-   内容带居中（用户反馈：宽屏左对齐太极端）
-   统一规则：无右栏资料页 1060px 居中；工作台主区+右栏 1240px 居中；
-   页头白条保持通栏，但页头内容与内容带对齐。
-   ========================================================================== */
-
+/* 页面骨架：全宽无负边距，彻底告别网页窄带补丁（v6） */
 .hw-page {
-  margin-left: auto;
-  margin-right: auto;
-  max-width: 1060px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 48px;
 }
 .hw-page .workbench-header {
-  margin: 0;
-  padding-inline: max(40px, calc((100% - 1060px) / 2));
+  margin: 0 0 18px;
+  padding-inline: 20px;
+}
+.hw-page > :not(.workbench-header) {
+  margin-left: 20px;
+  margin-right: 20px;
 }
 
 .design-page .page-grid {
-  max-width: 1240px;
-  margin-inline: auto;
+  max-width: none;
+  margin: 0;
+  padding: 20px;
 }
 .design-page .workbench-header {
-  padding-inline: max(24px, calc((100% - 1240px) / 2));
+  padding-inline: 20px;
 }
 
 .home-page .page-grid {
-  max-width: 1240px;
-  margin-inline: auto;
+  max-width: none;
+  margin: 0;
 }
 
 /* ============================================================================
@@ -763,161 +759,180 @@
    保留 DOM 与 E2E 锚点，只收敛表面、密度和层级。
    ========================================================================== */
 
-/* 方案工作台：主任务面板浮起，右栏只承载上下文 */
-.design-page { padding: 0 0 64px; }
-.design-page .page-grid { gap: 20px; padding-top: 24px; }
+/* 方案工作台：满屏分栏工作面，1px 边界分层（v6） */
+.design-page { padding: 0 0 48px; }
+.design-page .page-grid { gap: 18px; padding: 18px 20px 40px; }
 .design-page .page-main { display: flex; flex-direction: column; }
 .design-page .build-summary {
-  margin-top: 0;
-  padding: 22px 24px;
-  box-shadow: var(--wb-shadow-raised);
+  margin-top: 14px;
+  padding: 18px 20px;
+  box-shadow: none;
 }
-.build-summary-badge { padding: 3px 10px; border-radius: 999px; font-size: var(--wb-text-xs); letter-spacing: 0.04em; }
+.build-summary-badge { padding: 2px 8px; border-radius: var(--wb-radius-nested); font-size: var(--wb-text-xs); letter-spacing: 0.02em; }
 .build-summary h2 { line-height: 1.35; }
-.build-summary-tags span { padding: 4px 10px; background: var(--wb-surface); border: 1px solid color-mix(in srgb, var(--wb-accent) 12%, transparent); }
+.build-summary-tags span { padding: 2px 8px; background: var(--wb-surface-subtle); border: 1px solid var(--wb-hairline); border-radius: var(--wb-radius-nested); }
 .build-summary-price strong { line-height: 1.2; }
-.build-parts-section { border-color: var(--wb-hairline); box-shadow: var(--wb-shadow-panel); }
-.build-parts-section-head { padding: 17px 22px 14px; }
-.build-parts-head { padding: 10px 22px; letter-spacing: 0.02em; }
-.build-parts-row > summary { padding: 13px 22px; }
+.build-parts-section { border-color: var(--wb-hairline); box-shadow: none; }
+.build-parts-section-head { padding: 14px 18px 12px; }
+.build-parts-head { padding: 8px 18px; letter-spacing: 0.02em; }
+.build-parts-row > summary { padding: 11px 18px; }
 .build-parts-row > summary:hover { background: var(--wb-hover); }
-.build-parts-detail { padding-top: 8px; padding-bottom: 16px; }
-.decision-banner { padding: 18px 22px; box-shadow: var(--wb-shadow-panel); }
+.build-parts-detail { padding-top: 8px; padding-bottom: 14px; }
+.decision-banner { padding: 14px 18px; box-shadow: none; }
 .decision-banner-icon { align-self: flex-start; margin-top: 2px; }
-.revision-inline { margin-top: 18px; }
-.revision-inline input { padding: 11px 18px; border-radius: 999px; }
-.revision-inline-submit { padding: 10px 18px !important; }
-.agent-progress-card-head, .requirement-card-head { padding-bottom: 12px; }
-.requirement-card dl > div { padding: 9px 0; }
-.design-notes { padding: 0 22px; }
+.revision-inline { margin-top: 14px; }
+.revision-inline input { padding: 8px 12px; border-radius: var(--wb-radius-control); }
+.revision-inline-submit { border-radius: var(--wb-radius-control) !important; padding: 7px 14px !important; }
+.agent-progress-card-head, .requirement-card-head { padding-bottom: 10px; }
+.requirement-card dl > div { padding: 8px 0; }
+.design-notes { padding: 0 18px; }
 
-/* DIY：类别导轨 + 清单/录入 + 诊断，三栏各自成为清晰工作面 */
-.shell > .titleline { padding-top: 24px; }
+/* DIY：类别导轨 + 清单/录入 + 诊断，紧凑应用三栏 */
+.shell > .titleline { padding-top: 16px; }
 .shell > .dataline {
-  margin-top: 20px;
-  padding: 17px 20px;
+  margin-top: 14px;
+  padding: 14px 18px;
   background: var(--wb-surface);
   border: 1px solid var(--wb-hairline);
   border-radius: var(--wb-radius-panel);
-  box-shadow: var(--wb-shadow-panel);
+  box-shadow: none;
 }
 .shell > .ruler {
-  margin-top: 12px;
-  padding: 15px 20px 14px;
+  margin-top: 10px;
+  padding: 12px 18px;
   background: var(--wb-surface);
   border: 1px solid var(--wb-hairline);
   border-radius: var(--wb-radius-panel);
-  box-shadow: var(--wb-shadow-panel);
+  box-shadow: none;
 }
 .sheet.diy-grid {
-  grid-template-columns: 136px minmax(0, 1fr) 330px;
-  gap: 18px;
-  margin-top: 20px;
+  grid-template-columns: 140px minmax(0, 1fr) 332px;
+  gap: 16px;
+  margin-top: 14px;
 }
-.diy-subnav { top: 84px; padding: 7px; gap: 3px; }
-.diy-subnav-item { height: 39px; padding: 0 12px; font-size: var(--wb-text-caption); }
-.diy-subnav-item.active { font-weight: 700; }
+.diy-subnav { top: 64px; padding: 6px; gap: 2px; box-shadow: none; }
+.diy-subnav-item { height: 34px; padding: 0 10px; font-size: var(--wb-text-caption); }
+.diy-subnav-item.active { font-weight: 600; }
 .diy-subnav-item.active::before { display: none; }
-.diy-main { display: grid; gap: 16px; align-content: start; }
+.diy-main { display: grid; gap: 14px; align-content: start; }
 .diy-main > .sec,
 .diy-main > .size-compare {
   margin: 0;
-  padding: 17px 20px;
+  padding: 16px 18px;
   background: var(--wb-surface);
   border: 1px solid var(--wb-hairline);
   border-radius: var(--wb-radius-panel);
-  box-shadow: var(--wb-shadow-panel);
+  box-shadow: none;
 }
 .diy-main > .sec + .sec { margin-top: 0; }
-.diy-main .sec-head { padding-bottom: 11px; }
+.diy-main .sec-head { padding-bottom: 10px; }
 .diy-main .sec-title { font-size: var(--wb-text-base); }
-.diy-main .addgrid { padding-top: 16px; }
-.diy-main .item-row { padding: 12px 2px; }
+.diy-main .addgrid { padding-top: 14px; }
+.diy-main .item-row { padding: 10px 4px; }
 .diy-main .item-row:last-child { border-bottom: 0; }
 .diy-main .item-action { display: inline-flex; align-items: center; gap: 4px; }
-.diy-aside { padding: 18px; }
-.diy-aside .sec + .sec { margin-top: 20px; }
-.diy-aside .finding { padding: 13px 0; }
-.diy-bottombar { padding: 14px 20px; }
-.empty-line { padding: 22px 0; text-align: center; }
+.diy-aside { top: 64px; padding: 16px; box-shadow: none; max-height: calc(100vh - 82px); }
+.diy-aside .sec + .sec { margin-top: 18px; }
+.diy-aside .finding { padding: 12px 0; }
+.diy-bottombar { padding: 12px 18px; box-shadow: none; }
+.empty-line { padding: 20px 0; text-align: center; }
 
-/* 我的方案 / 硬件资料 / 证据台账：统一的资料页骨架 */
-.hw-page { padding-top: 0; padding-bottom: 64px; }
+/* 我的方案 / 硬件资料 / 证据台账 / 审核台：统一全宽应用页骨架 */
+.hw-page { padding-top: 0; padding-bottom: 48px; }
 .hw-page .workbench-header {
-  margin-bottom: 22px;
-  padding-top: 14px;
-  padding-bottom: 14px;
+  margin-bottom: 16px;
+  padding-top: 0;
+  padding-bottom: 0;
 }
-.hw-page .pj-tabs { margin-top: 0; padding: 0 4px; }
-.hw-page .pj-tab { padding: 10px 16px 11px; }
-.hw-page .pj-review { margin-top: 16px; padding: 8px 14px; }
+.hw-page .pj-tabs { margin-top: 0; padding: 0; }
+.hw-page .pj-tab { padding: 8px 14px 9px; font-size: var(--wb-text-caption); }
+.hw-page .pj-review { margin-top: 14px; padding: 6px 12px; }
 .hw-page .pj-review-panel { padding: 4px 6px 10px; border: 0; box-shadow: none; }
 .hw-page .hw-sec-head { gap: 12px; }
 .hw-page .hw-sec-head .pj-filter { display: inline-flex; align-items: center; }
-.hw-page .pj-group { margin-top: 20px; }
+.hw-page .pj-group { margin-top: 18px; }
 .hw-page .pj-group:first-of-type { margin-top: 12px; }
 .hw-page .pj-group-label { margin-bottom: 8px; font-size: var(--wb-text-xs); letter-spacing: 0.04em; }
 .pj-new { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.hw-page .hw-table td { padding-top: 10px; padding-bottom: 10px; }
-.hw-page .hw-explore { margin-top: 0; padding: 0 22px 18px; box-shadow: var(--wb-shadow-panel); }
-.hw-explore-tabs { padding: 17px 0 14px; gap: 7px; }
-.hw-explore-tabs button { padding: 7px 15px; }
-.hw-explore-tabs button.active { box-shadow: inset 0 0 0 1px var(--wb-accent); }
-.hw-purpose { padding: 15px 0; border-left: 0; }
+.hw-page .hw-table td { padding-top: 9px; padding-bottom: 9px; }
+.hw-page .hw-explore { margin-top: 0; padding: 0 20px 16px; box-shadow: none; }
+.hw-explore-tabs { padding: 14px 0 12px; gap: 6px; }
+.hw-explore-tabs button { padding: 5px 12px; border-radius: var(--wb-radius-control); }
+.hw-explore-tabs button.active { box-shadow: none; }
+.hw-purpose { padding: 13px 0; border-left: 0; }
 .hw-purpose p { font-size: var(--wb-text-sm); }
-.hw-explore .hw-searchbar { padding-top: 15px; }
-.hw-explore .hw-searchbar .button { padding-inline: 18px; }
-.hw-panel-block { padding: 0 22px 8px; }
-.hw-panel-head { padding: 17px 0 13px; }
-.hw-stats { gap: 20px; }
+.hw-explore .hw-searchbar { padding-top: 13px; }
+.hw-explore .hw-searchbar .button { padding-inline: 16px; }
+.hw-panel-block { padding: 0 20px 8px; }
+.hw-panel-head { padding: 15px 0 11px; }
+.hw-stats { gap: 18px; }
 .hw-stat-num { letter-spacing: -0.03em; }
 .ev-form { padding-top: 4px; }
-.ev-filter { gap: 7px; margin: 16px 0 14px; }
+.ev-filter { gap: 6px; margin: 14px 0 12px; }
 
-/* 报告：屏幕上是文档卡，打印仍是工程图框 */
-.report-page { padding-top: 24px; }
-.report-page .report-frame { padding: 24px 28px 22px; box-shadow: var(--wb-shadow-raised); }
+/* 报告：屏上随双主题，打印强制白底工程图框 */
+.report-page { width: 100%; max-width: none; margin: 0; padding: 0 0 48px; }
+.report-page > .workbench-header { margin-bottom: 18px; }
+.report-page > :not(.workbench-header) { margin-left: 20px; margin-right: 20px; }
+.report-page .report-frame { padding: 22px 26px 20px; box-shadow: none; max-width: 960px; }
 .report-title { line-height: 1.35; }
 .report-finding:last-child { border-bottom: 0; }
 
-/* 运行诊断与其他无 hw-page 骨架的运营页 */
+/* 运行诊断页：全宽无负边距 */
 .diagnostics-page {
-  width: min(1180px, calc(100% - 48px));
-  margin: 0 auto;
-  padding-bottom: 56px;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 48px;
 }
 .diagnostics-page > .workbench-header {
-  margin-inline: calc(-1 * clamp(16px, 3vw, 32px));
-  margin-bottom: 4px;
+  margin: 0;
 }
-.diagnostics-sessions { padding: 20px 22px; }
+.diagnostics-page > :not(.workbench-header) {
+  margin-left: 20px;
+  margin-right: 20px;
+}
+.diagnostics-sessions { padding: 18px 20px; }
 .diagnostics-list > li {
-  padding: 14px 0;
+  padding: 12px 0;
   border-bottom: 1px solid var(--wb-hairline);
 }
 .diagnostics-list > li:last-child { border-bottom: 0; }
 
 @media (max-width: 1199px) {
-  .sheet.diy-grid { grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; }
+  .sheet.diy-grid { grid-template-columns: minmax(0, 1fr) 316px; gap: 14px; }
   .diy-subnav { margin-bottom: 2px; }
 }
 @media (max-width: 899px) {
   .sheet.diy-grid { grid-template-columns: minmax(0, 1fr); }
-  .diagnostics-page { width: min(100% - 24px, 680px); }
-  .diagnostics-page > .workbench-header { margin-inline: -12px; }
+  .shell > .projbar,
+  .shell > .titleline,
+  .shell > .dataline,
+  .shell > .ruler,
+  .shell > .note-line,
+  .shell > .sheet.diy-grid {
+    margin-inline: 12px;
+  }
+  .hw-page > :not(.workbench-header),
+  .diagnostics-page > :not(.workbench-header),
+  .report-page > :not(.workbench-header) {
+    margin-left: 12px;
+    margin-right: 12px;
+  }
+  .hw-page .workbench-header { padding-inline: 12px; }
+  .design-page .workbench-header { padding-inline: 12px; }
+  .shell > .workbench-header { padding-inline: 12px; }
 }
 @media (max-width: 720px) {
-  .design-page .page-grid { padding: 16px 12px 40px; }
-  .design-page .build-summary { padding: 18px; }
-  .build-parts-section-head { padding-inline: 16px; }
-  .build-parts-row > summary { padding-inline: 16px; }
-  .shell > .dataline { gap: 12px 24px; }
-  .diy-main > .sec, .diy-main > .size-compare { padding: 15px 16px; }
-  .hw-page .workbench-header { margin-bottom: 14px; }
-  .hw-page .hw-explore { padding-inline: 16px; }
+  .design-page .page-grid { padding: 12px 12px 32px; }
+  .design-page .build-summary { padding: 14px; }
+  .build-parts-section-head { padding-inline: 14px; }
+  .build-parts-row > summary { padding-inline: 14px; }
+  .shell > .dataline { gap: 10px 20px; }
+  .diy-main > .sec, .diy-main > .size-compare { padding: 14px; }
+  .hw-page .workbench-header { margin-bottom: 12px; }
+  .hw-page .hw-explore { padding-inline: 14px; }
   .hw-page .hw-sec-head { flex-wrap: wrap; }
   .hw-page .hw-sec-head .pj-filter { width: 100%; order: 3; }
   .hw-page .pj-filter-input { width: 100%; }
-  .report-page { padding: 16px 12px 40px; }
-  .report-page .report-frame { padding: 18px 16px; }
+  .report-page .report-frame { padding: 16px 14px; }
 }

@@ -41,7 +41,7 @@ export function PartsListSection({ build, diy }: { build: Build | null; diy: Diy
               <span className="cat-label">{CATEGORY_META[item.category].badge}</span>
               <div className="item-main">
                 <strong title={`${item.displayNameOriginal ?? item.label}｜${CATEGORY_META[item.category].summary(item.spec ?? {})}`}>
-                  {item.displayName ?? item.label}
+                  <span className="item-model-name">{item.displayName ?? item.label}</span>
                   {item.source?.startsWith("catalog:") && <em className="item-src-tag">目录型号</em>}
                 </strong>
               </div>

@@ -93,20 +93,51 @@ export function DesignSessionView({ requestId }: { requestId: string }) {
       </header>
 
       <div className="session-columns">
-        <div className="session-stream wb-panel">
-          <SessionTimeline
-            items={state.timeline}
-            proposals={state.proposals}
-            changes={state.changes}
-            runStatus={state.runStatus}
-            latestProposalId={latestProposal?.id ?? null}
-            accepting={accepting}
-            onAccept={(proposal) => void acceptProposal(proposal.id)}
-            workbenchHref={workbenchHref}
-            onRequestInput={needsInput ? () => composerInputRef.current?.focus() : undefined}
-            followNewTurns={submittingRevision}
-          />
+        <div className="session-main-pane">
+          <div className="session-stream">
+            <SessionTimeline
+              items={state.timeline}
+              proposals={state.proposals}
+              changes={state.changes}
+              runStatus={state.runStatus}
+              latestProposalId={latestProposal?.id ?? null}
+              accepting={accepting}
+              onAccept={(proposal) => void acceptProposal(proposal.id)}
+              workbenchHref={workbenchHref}
+              onRequestInput={needsInput ? () => composerInputRef.current?.focus() : undefined}
+              followNewTurns={submittingRevision}
+            />
+          </div>
+
+          <form className="session-composer" onSubmit={(event) => void submitRevisionForm(event)}>
+            <label className="sr-only" htmlFor="session-revision-input">
+              {latestProposal ? "继续调整这套方案" : "补充你的装机目标"}
+            </label>
+            <input
+              id="session-revision-input"
+              ref={composerInputRef}
+              name="instruction"
+              value={revision}
+              onChange={(event) => setRevision(event.target.value)}
+              onInput={(event) => setRevision(event.currentTarget.value)}
+              placeholder={latestProposal ? "继续调整这套方案，例如：换成白色显卡，预算不要超过 2 万" : "补充预算或用途，我会重新搭配"}
+              maxLength={500}
+              disabled={submittingRevision}
+            />
+            <button
+              className="button primary session-composer-submit"
+              type="submit"
+              disabled={submittingRevision || revision.trim().length < 2}
+            >
+              {/* 按钮文字随状态具象化（DESIGN.md v3 原则 1）：有方案是改方案，没方案是重新搭配 */}
+              {submittingRevision ? "发送中…" : latestProposal ? "发送修改" : "重新搭配"}
+            </button>
+            {(revisionMessage || acceptError) && (
+              <p className="session-composer-feedback" role="status">{revisionMessage ?? acceptError}</p>
+            )}
+          </form>
         </div>
+
         {state.proposals.length > 0 && (
           <aside className="session-rail" aria-label="最新方案">
             {state.proposals.slice(-1).map((proposal) => (
@@ -124,34 +155,6 @@ export function DesignSessionView({ requestId }: { requestId: string }) {
           </aside>
         )}
       </div>
-
-      <form className="session-composer wb-panel" onSubmit={(event) => void submitRevisionForm(event)}>
-        <label className="sr-only" htmlFor="session-revision-input">
-          {latestProposal ? "继续调整这套方案" : "补充你的装机目标"}
-        </label>
-        <input
-          id="session-revision-input"
-          ref={composerInputRef}
-          name="instruction"
-          value={revision}
-          onChange={(event) => setRevision(event.target.value)}
-          onInput={(event) => setRevision(event.currentTarget.value)}
-          placeholder={latestProposal ? "继续调整这套方案，例如：换成白色显卡，预算不要超过 2 万" : "补充预算或用途，我会重新搭配"}
-          maxLength={500}
-          disabled={submittingRevision}
-        />
-        <button
-          className="button primary session-composer-submit"
-          type="submit"
-          disabled={submittingRevision || revision.trim().length < 2}
-        >
-          {/* 按钮文字随状态具象化（DESIGN.md v3 原则 1）：有方案是改方案，没方案是重新搭配 */}
-          {submittingRevision ? "发送中…" : latestProposal ? "发送修改" : "重新搭配"}
-        </button>
-        {(revisionMessage || acceptError) && (
-          <p className="session-composer-feedback" role="status">{revisionMessage ?? acceptError}</p>
-        )}
-      </form>
     </main>
   );
 }

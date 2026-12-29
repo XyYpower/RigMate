@@ -8,9 +8,11 @@ import {
   Cpu,
   FolderOpen,
   MessageSquarePlus,
+  ShieldCheck,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+import { ThemeToggle } from "./theme-toggle";
 
 type NavEntry = {
   href: string;
@@ -19,7 +21,7 @@ type NavEntry = {
   match: (path: string) => boolean;
 };
 
-/** 三个主入口（DESIGN.md v3 §6 BrandSidebar）：方案会话归属「我的方案 → AI 会话」页签，不再单列 */
+/** 四个主入口（DESIGN.md v6 §6 BrandSidebar）：方案会话归属「我的方案」 */
 const NAV_ITEMS: NavEntry[] = [
   { href: "/", label: "开始配置", icon: MessageSquarePlus, match: (p) => p === "/" },
   { href: "/projects", label: "我的方案", icon: FolderOpen, match: (p) => p === "/projects" || p === "/design" || p.startsWith("/design/") },
@@ -30,7 +32,7 @@ const NAV_ITEMS: NavEntry[] = [
 /** 数据运营分组：面向自己的数据台账与后台工具，与消费者功能隔离 */
 const OPS_ITEMS: NavEntry[] = [
   { href: "/evidence", label: "证据台账", icon: ClipboardList, match: (p) => p.startsWith("/evidence") },
-  { href: "/review", label: "审核台", icon: ClipboardList, match: (p) => p.startsWith("/review") },
+  { href: "/review", label: "审核台", icon: ShieldCheck, match: (p) => p.startsWith("/review") },
   { href: "/diagnostics", label: "运行诊断", icon: Activity, match: (p) => p.startsWith("/diagnostics") },
 ];
 
@@ -43,13 +45,13 @@ function NavLink({ item, pathname }: { item: NavEntry; pathname: string }) {
       className={`brand-nav-item${active ? " active" : ""}`}
       aria-current={active ? "page" : undefined}
     >
-      <Icon size={16} strokeWidth={1.75} aria-hidden />
+      <Icon size={15} strokeWidth={1.75} aria-hidden />
       <span>{item.label}</span>
     </Link>
   );
 }
 
-/** 左侧品牌导航（DESIGN.md §6）：三个主入口 + 场景入口分组；当前项浅橙底 + 橙图标 + 右短竖线 */
+/** 左侧应用导航导轨（DESIGN.md v6）：48px 齐平品牌头 + 紧凑双分组 + 底部双主题切换 */
 export function BrandSidebar() {
   const pathname = usePathname();
   return (
@@ -60,20 +62,25 @@ export function BrandSidebar() {
         </span>
         <span className="brand-copy">
           <strong>RigMate</strong>
-          <small>PC 装机决策工作台</small>
+          <small>装机决策台</small>
         </span>
       </div>
-      <nav className="brand-nav" aria-label="主导航">
-        {NAV_ITEMS.map((item) => (
-          <NavLink key={item.label} item={item} pathname={pathname} />
-        ))}
-      </nav>
-      <nav className="brand-nav brand-nav-scene" aria-label="数据运营">
-        <p className="brand-nav-caption">数据运营</p>
-        {OPS_ITEMS.map((item) => (
-          <NavLink key={item.label} item={item} pathname={pathname} />
-        ))}
-      </nav>
+      <div className="brand-nav-groups">
+        <nav className="brand-nav" aria-label="主导航">
+          {NAV_ITEMS.map((item) => (
+            <NavLink key={item.label} item={item} pathname={pathname} />
+          ))}
+        </nav>
+        <nav className="brand-nav brand-nav-scene" aria-label="数据运营">
+          <p className="brand-nav-caption">数据运营</p>
+          {OPS_ITEMS.map((item) => (
+            <NavLink key={item.label} item={item} pathname={pathname} />
+          ))}
+        </nav>
+      </div>
+      <div className="brand-sidebar-footer">
+        <ThemeToggle />
+      </div>
     </aside>
   );
 }
