@@ -163,6 +163,11 @@ async function requestOnce(options: {
     }
     const result = schema.safeParse(parsed);
     if (!result.success) {
+      const issueSummary = result.error.issues
+        .slice(0, 4)
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+      console.warn("[llm] schema 校验失败：", issueSummary);
       return { kind: "failed", reason: "模型回复不符合目标格式", retryable: false };
     }
     return { kind: "ok", data: result.data, usage };

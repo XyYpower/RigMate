@@ -20,15 +20,65 @@ import { getAgentPrompt } from "@/application/agent/prompts/registry";
  * 越权字段（输出 schema 之外的键）一律拒绝，调用方回退规则式排序。
  */
 
+const optionalTrimmedString = (maxLen: number) =>
+  z.preprocess((value) => {
+    if (value === null || value === undefined) return undefined;
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    return trimmed.length > maxLen ? trimmed.slice(0, maxLen) : trimmed;
+  }, z.string().min(1).max(maxLen).optional());
+
+const nullablePositiveNumber = z.preprocess((value) => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return value;
+    return parsed === 0 ? null : parsed;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return value;
+    return value === 0 ? null : value;
+  }
+  return value;
+}, z.number().positive().nullable());
+
+const normalizedStringArray = (maxItems: number, maxLen: number) =>
+  z.preprocess((value) => {
+    if (value === null || value === undefined) return [];
+    if (!Array.isArray(value)) return value;
+    return value
+      .filter((entry): entry is string => typeof entry === "string")
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .map((entry) => (entry.length > maxLen ? entry.slice(0, maxLen) : entry))
+      .slice(0, maxItems);
+  }, z.array(z.string().min(1).max(maxLen)).max(maxItems).default([]));
+
+const normalizedRegion = z.preprocess((value) => {
+  if (value === null || value === undefined) return "中国大陆";
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? trimmed.slice(0, 40) : "中国大陆";
+  }
+  return value;
+}, z.string().min(1).max(40).default("中国大陆"));
+
 const llmIntentOutputSchema = z.object({
-  budgetYuan: z.number().positive().nullable(),
+  budgetYuan: nullablePositiveNumber,
+  /** 按性能/场景目标反推的参考预算（仅在 budgetYuan 为 null 时使用，绝不静默伪造为用户原话预算） */
+  recommendedBudgetYuan: nullablePositiveNumber.optional().default(null),
+  /** 反推预算的一句话理由 */
+  recommendedBudgetReason: optionalTrimmedString(240),
   /** 信息不足时给用户的一句针对性追问（一次只问一个缺口）；信息齐全则省略 */
-  followupQuestion: z.string().trim().min(1).max(200).optional(),
-  useCases: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
-  appearance: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
-  existingParts: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
-  constraints: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
-  region: z.string().trim().min(1).max(40).default("中国大陆"),
+  followupQuestion: optionalTrimmedString(200),
+  useCases: normalizedStringArray(8, 40),
+  appearance: normalizedStringArray(8, 40),
+  existingParts: normalizedStringArray(20, 160),
+  constraints: normalizedStringArray(20, 160),
+  region: normalizedRegion,
 });
 
 export const INTENT_PROMPT_VERSION = getAgentPrompt("intent").version;
@@ -55,7 +105,13 @@ export async function parseIntentWithLlm(input: {
   thinking?: "enabled" | "disabled";
   /** 输出 token 硬顶（含思考）：按调用类型给足预算，封死滥用输出面 */
   maxTokens?: number;
-}): Promise<LlmJsonResult<StructuredIntent> & { followupQuestion?: string }> {
+}): Promise<
+  LlmJsonResult<StructuredIntent> & {
+    followupQuestion?: string;
+    recommendedBudgetYuan?: number | null;
+    recommendedBudgetReason?: string;
+  }
+> {
   const result = await completeJson({
     config: input.config,
     system: INTENT_SYSTEM_PROMPT,
@@ -70,6 +126,8 @@ export async function parseIntentWithLlm(input: {
     ok: true,
     data: mapLlmIntent(result.data, input.explicitBudgetYuan),
     followupQuestion: result.data.followupQuestion,
+    recommendedBudgetYuan: result.data.recommendedBudgetYuan,
+    recommendedBudgetReason: result.data.recommendedBudgetReason,
   };
 }
 

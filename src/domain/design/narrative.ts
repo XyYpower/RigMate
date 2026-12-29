@@ -37,9 +37,27 @@ const CONSTRAINT_COVERED_BY_APPEARANCE: Record<string, RegExp> = {
   低噪音: /安静|静音|噪音/,
 };
 
-/** 目标已理解：把用户的话复述成一句可以核对的话 */
-export function narrateGoal(intent: NarrativeIntent): string {
+/** 目标已理解：把用户的话复述成一句可以核对的话；按需求反推预算时如实说明原因 */
+export function narrateGoal(
+  intent: NarrativeIntent,
+  options?: { inferredBudgetReason?: string | null },
+): string {
   const facts: string[] = [];
+  if (options?.inferredBudgetReason && intent.budgetCents !== null) {
+    if (intent.useCases.length > 0) facts.push(`用途是${joinPhrases(intent.useCases)}`);
+    if (intent.appearance.length > 0) facts.push(`希望${joinPhrases(intent.appearance)}`);
+    const constraints = intent.constraints.filter(
+      (constraint) =>
+        !intent.appearance.some((term) => CONSTRAINT_COVERED_BY_APPEARANCE[term]?.test(constraint)),
+    );
+    if (constraints.length > 0) facts.push(`另外${constraints.join("、")}`);
+    const existingParts = joinPhrases(intent.existingParts);
+    const existingSpacing = /^[a-z0-9]/i.test(existingParts) ? " " : "";
+    const existing =
+      intent.existingParts.length > 0 ? `已有的${existingSpacing}${existingParts}会沿用，不重复配置。` : "";
+    const head = facts.length > 0 ? `明白：${facts.join("，")}。` : "明白。";
+    return `${head}你没有限定预算，我按需求反推了一个参考预算约 ${formatYuan(intent.budgetCents)} 元（${options.inferredBudgetReason}），先给你搭配一套，之后随时可以按预算上下调整。${existing}`;
+  }
   if (intent.budgetCents !== null) facts.push(`预算 ${formatYuan(intent.budgetCents)} 元`);
   if (intent.useCases.length > 0) facts.push(`用途是${joinPhrases(intent.useCases)}`);
   if (intent.appearance.length > 0) facts.push(`希望${joinPhrases(intent.appearance)}`);

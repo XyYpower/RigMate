@@ -29,10 +29,26 @@ export type AdviceProposalSummary = {
   compatibility: CompatibilitySummary;
 };
 
+/** 仅清洗模型常输出的 productName: null / ""，绝不剥离未知越权字段（保持 strict 拒绝 price/spec 等） */
+const normalizedAdviceItemSchema = z.preprocess((value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (
+    "productName" in record &&
+    (record.productName === null ||
+      (typeof record.productName === "string" && record.productName.trim() === ""))
+  ) {
+    const copy = { ...record };
+    delete copy.productName;
+    return copy;
+  }
+  return value;
+}, experienceAdviceItemSchema);
+
 /** 严格输出 schema：suggestions 之外的任何键（越权字段）都让校验失败 */
 const llmAdviceOutputSchema = z
   .object({
-    suggestions: z.array(experienceAdviceItemSchema).max(4).default([]),
+    suggestions: z.array(normalizedAdviceItemSchema).max(4).default([]),
   })
   .strict();
 

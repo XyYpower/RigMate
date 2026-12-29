@@ -777,6 +777,7 @@ export async function createDesignRequest(
   let intent = parseDesignIntent(data);
   let intentNote = "本地规则理解目标（未配置大模型）。";
   let llmFollowup: string | undefined;
+  let inferredBudgetReason: string | null = null;
   const request: DesignRequest = {
     id: requestId,
     rawInput: data.rawInput,
@@ -846,7 +847,21 @@ export async function createDesignRequest(
     if (llmResult.ok) llmFollowup = llmResult.followupQuestion;
     if (llmResult.ok) {
       intent = llmResult.data;
-      intentNote = "已理解预算、用途与偏好。";
+      const recYuan = llmResult.recommendedBudgetYuan ?? null;
+      if (
+        intent.budgetCents === null &&
+        intent.useCases.length > 0 &&
+        recYuan !== null &&
+        recYuan >= 2_000 &&
+        recYuan <= 100_000
+      ) {
+        intent = { ...intent, budgetCents: Math.round(recYuan * 100) };
+        inferredBudgetReason = llmResult.recommendedBudgetReason ?? "按你描述的性能与场景目标反推的合理档位";
+        intentNote = `已理解需求，并按目标性能估算参考预算约 ${Math.round(recYuan).toLocaleString("zh-CN")} 元。`;
+        llmFollowup = undefined;
+      } else {
+        intentNote = "已理解预算、用途与偏好。";
+      }
       emit(runId, {
         type: "tool_call", runId, tool: "parse_intent", state: "done",
         detail: intentNote, resultIds: [], startedAt: intentStartedAt, finishedAt: now(),
@@ -882,7 +897,7 @@ export async function createDesignRequest(
     return { request: finalRequest, proposal: null, run, changes: [], versions: [] };
   }
   // 助手发言：先复述目标与预算打法，再开始搭配（内容全部来自意图与档位表，不猜价格）
-  emit(runId, { type: "message", runId, text: narrateGoal(intent) });
+  emit(runId, { type: "message", runId, text: narrateGoal(intent, { inferredBudgetReason }) });
   const budgetPlan = narrateBudgetPlan(intent);
   if (budgetPlan) emit(runId, { type: "message", runId, text: budgetPlan });
   events.push(event(run.id, "retrieving", "started", "正在检索目录和已核验规格。"));
@@ -1025,6 +1040,7 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
   let updatedIntent: StructuredIntent | null = null;
   let note = "";
   let fallbackReason = "";
+  let inferredRevisionBudgetReason: string | null = null;
   // 用户语言的变化清单（如「预算调整为 4,000 元」）：助手复述给用户听
   let revisionChanges: string[] = [];
   // M3 快速路由：确定性分类器先决定走法——规则能处理不调模型，问句不重新生成
@@ -1142,13 +1158,28 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
       if (llmResult.ok) {
         accumulated = mergeFollowupIntent(accumulated, llmResult.data);
         followupFromLlm = llmResult.followupQuestion;
+        const recYuan = llmResult.recommendedBudgetYuan ?? null;
+        if (
+          accumulated.budgetCents === null &&
+          accumulated.useCases.length > 0 &&
+          recYuan !== null &&
+          recYuan >= 2_000 &&
+          recYuan <= 100_000
+        ) {
+          accumulated = { ...accumulated, budgetCents: Math.round(recYuan * 100) };
+          inferredRevisionBudgetReason =
+            llmResult.recommendedBudgetReason ?? "按你描述的性能与场景目标反推的合理档位";
+          followupFromLlm = undefined;
+        }
         emitRig({
           type: "tool_call", runId, tool: "parse_intent", state: "done",
           detail: "已结合补充信息理解需求。", resultIds: [], startedAt: followupStartedAt, finishedAt: now(),
         });
         if (!intentNeedsInput(accumulated)) {
           updatedIntent = accumulated;
-          note = "已结合补充信息理解需求，开始搭配。";
+          note = inferredRevisionBudgetReason
+            ? `已理解补充需求，并按目标性能估算参考预算约 ${Math.round(accumulated.budgetCents! / 100).toLocaleString("zh-CN")} 元。`
+            : "已结合补充信息理解需求，开始搭配。";
         }
       } else {
         console.warn("[design] AI 理解补充未成功：", llmResult.reason);
@@ -1214,9 +1245,6 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
       saveAgentRun(run);
       return { request: { ...request, intent: accumulated }, proposal: null, run, changes: [], versions: [] };
     }
-    events.push(event(run.id, "understanding", "started", "正在理解你的补充。"));
-    events.push(event(run.id, "understanding", "completed", note));
-    emitRig({ type: "phase", runId, phase: "understanding", message: note });
   } else if (llmConfig && revisionRoute === "llm") {
     const reviseStartedAt = now();
     emitRig({
@@ -1298,8 +1326,14 @@ export async function reviseDesign(requestId: string, instructionInput: unknown)
   events.push(event(run.id, "understanding", "completed", note));
   events.push(event(run.id, "retrieving", "started", "正在检索目录和已核验规格。"));
   emitRig({ type: "phase", runId, phase: "understanding", message: note });
-  // 助手先复述这次调整；预算或用途变了才重申预算打法
-  emitRig({ type: "message", runId, text: narrateRevisionAccepted(revisionChanges) });
+  // 助手先复述这次调整（若为按需求反推预算则透明说明）；预算或用途变了才重申预算打法
+  emitRig({
+    type: "message",
+    runId,
+    text: inferredRevisionBudgetReason
+      ? narrateGoal(updatedIntent, { inferredBudgetReason: inferredRevisionBudgetReason })
+      : narrateRevisionAccepted(revisionChanges),
+  });
   const budgetOrUseChanged =
     updatedIntent.budgetCents !== request.intent.budgetCents ||
     updatedIntent.useCases.join("|") !== request.intent.useCases.join("|");

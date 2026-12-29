@@ -133,7 +133,7 @@ export function followupQuestionFor(intent: StructuredIntent, rawInput?: string)
     return "主要拿来做什么？比如 3A 游戏、视频剪辑、AI 本地部署或日常办公，说一下用途我就直接出配置。";
   }
   if (intent.budgetCents === null) {
-    return `用途记下了（${intent.useCases.join("、")}）。预算大概多少？说个大致范围就行，比如「8 千」「1 万左右」。`;
+    return `用途记下了（${intent.useCases.join("、")}）。预算大概多少？说个大致范围就行（如「8 千」「1 万左右」），也可以补充具体游戏、分辨率和目标帧率，让我按需求反推预算。`;
   }
   if (intent.appearance.length === 0) {
     if (hasExplicitNoAppearance(intent, rawInput)) {

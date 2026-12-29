@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_PROMPTS, getAgentPrompt } from "@/application/agent/prompts/registry";
 import { ADVICE_SYSTEM_PROMPT } from "@/application/agent/prompts/advice-v1";
-import { INTENT_SYSTEM_PROMPT } from "@/application/agent/prompts/intent-v2";
+import { INTENT_SYSTEM_PROMPT } from "@/application/agent/prompts/intent-v3";
 import { HARDWARE_QA_SYSTEM_PROMPT } from "@/application/agent/prompts/qa-v1";
 import { REVISION_SYSTEM_PROMPT } from "@/application/agent/prompts/revision-v1";
 import { SELECTION_SYSTEM_PROMPT } from "@/application/agent/prompts/selection-v4";
